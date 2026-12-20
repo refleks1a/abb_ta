@@ -7,8 +7,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 - **Resume here.** Start Day 2.
   1. Freeze `data/exports/abb-2026-12-20.json` for evaluation (SHA-256 `7bd85c33…`; the full value is in the decision log). It comes from the third full crawl.
   2. Store the dataset in localStorage compressed. The export is 17.1 M characters; packed gzip is about 2.2 M. Measure the real quota in Chrome first.
-  3. Build upload, chunking and embeddings.
-  4. Add `OPENAI_API_KEY` to `.env` and run `scripts/check_openai.py`.
+  3. Build upload, chunking and embeddings. OpenAI access is confirmed: `scripts/check_openai.py` passes, and `text-embedding-3-small` returns 1,536 dimensions.
 - **Work completed.**
   - **Day 1 stack:** services, database roles, contracts, frontend status page, Compose, CI.
   - **Scraper:**
@@ -33,7 +32,6 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 - **Open items.**
   - The 18 scanned PDFs stay out: the user decided against OCR.
   - The localStorage strategy.
-  - OpenAI access is unverified.
   - Mortgage construction partners exist only as logos.
 
 ## 2026-12-17 — Planning complete, ready for Day 1
