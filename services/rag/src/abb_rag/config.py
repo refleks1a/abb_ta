@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     openai_api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
     embedding_model: str = "text-embedding-3-small"
     embedding_dimensions: int = 1536
+    embedding_tokens_per_minute: int = Field(
+        default=900_000, description="Stay under the OpenAI account's embedding TPM limit"
+    )
 
 
 @lru_cache

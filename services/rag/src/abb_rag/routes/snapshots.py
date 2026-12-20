@@ -1,26 +1,114 @@
-from fastapi import APIRouter
+"""Snapshots: list, upload (which starts indexing), and status while indexing."""
+
+import asyncio
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from abb_contracts.snapshots import SnapshotList, SnapshotSource, SnapshotStatus, SnapshotSummary
 from abb_rag.db import SessionDep
+from abb_rag.ingestion import (
+    MAX_BODY_BYTES,
+    Indexer,
+    UploadError,
+    checksum_of,
+    decode_body,
+    find_reusable,
+    new_dataset,
+    parse_export,
+)
 from abb_rag.models import Dataset
 
 router = APIRouter(tags=["snapshots"])
+
+UPLOAD_BODY = {
+    "requestBody": {
+        "required": True,
+        "description": "A dataset export from `abb-scrape`, optionally with "
+        "`Content-Encoding: gzip`.",
+        "content": {"application/json": {"schema": {"type": "object"}}},
+    }
+}
+
+
+def get_indexer(request: Request) -> Indexer:
+    indexer: Indexer | None = request.app.state.indexer
+    if indexer is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Indexing is unavailable: OPENAI_API_KEY is not set for the RAG service.",
+        )
+    return indexer
+
+
+IndexerDep = Annotated[Indexer, Depends(get_indexer)]
 
 
 @router.get("/snapshots")
 async def list_snapshots(session: SessionDep) -> SnapshotList:
     """All snapshots, newest first. The default for new chats is the latest published one."""
     datasets = (await session.scalars(select(Dataset).order_by(Dataset.created_at.desc()))).all()
-    summaries = [_summary(dataset) for dataset in datasets]
-    published = [s for s in summaries if s.status is SnapshotStatus.READY and s.published_at]
-    default = max(published, key=lambda s: s.published_at or s.created_at, default=None)
+    default = await default_dataset(session)
     return SnapshotList(
-        snapshots=summaries, default_dataset_id=default.dataset_id if default else None
+        snapshots=[summary(dataset) for dataset in datasets],
+        default_dataset_id=default.id if default else None,
     )
 
 
-def _summary(dataset: Dataset) -> SnapshotSummary:
+@router.post(
+    "/snapshots",
+    status_code=status.HTTP_202_ACCEPTED,
+    openapi_extra=UPLOAD_BODY,
+    responses={200: {"description": "The same file was already indexed or is indexing"}},
+)
+async def upload_snapshot(
+    request: Request, response: Response, session: SessionDep, indexer: IndexerDep
+) -> SnapshotSummary:
+    """Validate an export and index it in the background. Poll the returned snapshot until
+    it is `ready` or `failed`. Uploading the same file again returns the existing snapshot."""
+    try:
+        body = await _read_body(request)
+        data = await asyncio.to_thread(decode_body, body, request.headers.get("content-encoding"))
+        export = await asyncio.to_thread(parse_export, data)
+        checksum = await asyncio.to_thread(checksum_of, data)
+    except UploadError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+    existing = await find_reusable(session, checksum, indexer.embedder)
+    if existing:
+        response.status_code = status.HTTP_200_OK
+        return summary(existing)
+    dataset = new_dataset(export, checksum, indexer.embedder)
+    session.add(dataset)
+    await session.commit()
+    await session.refresh(dataset)
+    indexer.start(dataset.id, export)
+    return summary(dataset)
+
+
+@router.get("/snapshots/{dataset_id}")
+async def get_snapshot(dataset_id: UUID, session: SessionDep) -> SnapshotSummary:
+    dataset = await session.get(Dataset, dataset_id, populate_existing=True)
+    if dataset is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such snapshot.")
+    return summary(dataset)
+
+
+async def default_dataset(session: AsyncSession) -> Dataset | None:
+    """The latest published ready snapshot: what new chats and unscoped searches use."""
+    query = (
+        select(Dataset)
+        .where(Dataset.status == SnapshotStatus.READY, Dataset.published_at.is_not(None))
+        .order_by(Dataset.published_at.desc())
+        .limit(1)
+    )
+    return (await session.scalars(query)).first()
+
+
+def summary(dataset: Dataset) -> SnapshotSummary:
     return SnapshotSummary(
         dataset_id=dataset.id,
         status=SnapshotStatus(dataset.status),
@@ -31,6 +119,20 @@ def _summary(dataset: Dataset) -> SnapshotSummary:
         published_at=dataset.published_at,
         page_count=dataset.page_count,
         passage_count=dataset.passage_count,
+        embedded_count=dataset.embedded_count,
         embedding_model=dataset.embedding_model,
         embedding_dimensions=dataset.embedding_dimensions,
+        error=dataset.error,
     )
+
+
+async def _read_body(request: Request) -> bytes:
+    """The request body, refused as soon as it passes the size limit."""
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY_BYTES:
+            raise UploadError(413, f"Upload exceeds {MAX_BODY_BYTES // 1048576} MiB.")
+        chunks.append(chunk)
+    return b"".join(chunks)

@@ -1,6 +1,9 @@
 from datetime import datetime
 from enum import StrEnum
+from typing import Annotated
 from uuid import UUID
+
+from pydantic import Field
 
 from abb_contracts.base import Contract
 
@@ -17,7 +20,11 @@ class SnapshotSource(StrEnum):
 
 
 class SnapshotSummary(Contract):
-    """One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`."""
+    """One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.
+
+    While indexing, `embedded_count` of `passage_count` passages have vectors; `error` says
+    why a failed snapshot failed.
+    """
 
     dataset_id: UUID
     status: SnapshotStatus
@@ -28,8 +35,10 @@ class SnapshotSummary(Contract):
     published_at: datetime | None
     page_count: int
     passage_count: int
+    embedded_count: int = 0
     embedding_model: str
     embedding_dimensions: int
+    error: str | None = None
 
 
 class SnapshotList(Contract):
@@ -37,3 +46,37 @@ class SnapshotList(Contract):
 
     snapshots: list[SnapshotSummary]
     default_dataset_id: UUID | None
+
+
+class PassageType(StrEnum):
+    PROSE = "prose"
+    FAQ = "faq"
+    TABLE = "table"
+    SERVICE_POINT = "service_point"
+
+
+class SearchRequest(Contract):
+    """Dense retrieval over one snapshot; the default snapshot when `dataset_id` is absent."""
+
+    query: Annotated[str, Field(min_length=1, max_length=2000)]
+    dataset_id: UUID | None = None
+    limit: Annotated[int, Field(ge=1, le=50)] = 10
+
+
+class SearchHit(Contract):
+    passage_id: UUID
+    score: Annotated[float, Field(description="Cosine similarity, higher is closer")]
+    passage_type: PassageType
+    heading_path: list[str]
+    text: str
+    page_url: str
+    page_title: str
+    language: str
+    collected_at: datetime
+
+
+class SearchResponse(Contract):
+    dataset_id: UUID
+    query: str
+    embedding_model: str
+    hits: list[SearchHit]

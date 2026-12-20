@@ -1,7 +1,8 @@
 """Tables in the `rag` schema. The RAG service is the only writer.
 
 A dataset is one indexed snapshot of the ABB corpus. Pages keep their structured source
-blocks; passages are the searchable units with their embedding and lexical vector.
+blocks; passages are the searchable units with their embedding and lexical vector; service
+points are the structured branch and ATM records that distance questions query.
 """
 
 from datetime import datetime
@@ -9,7 +10,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, MetaData, Text, func
+from sqlalchemy import DateTime, Double, ForeignKey, MetaData, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -44,6 +45,7 @@ class Dataset(Base):
     published_at: Mapped[datetime | None]
     page_count: Mapped[int] = mapped_column(default=0)
     passage_count: Mapped[int] = mapped_column(default=0)
+    embedded_count: Mapped[int] = mapped_column(default=0)
     parser_version: Mapped[str] = mapped_column(Text)
     chunker_version: Mapped[str] = mapped_column(Text)
     embedding_model: Mapped[str] = mapped_column(Text)
@@ -65,12 +67,38 @@ class Page(Base):
     blocks: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
 
 
+class ServicePoint(Base):
+    """A branch, department, ATM, payment terminal, or office abroad, in one language."""
+
+    __tablename__ = "service_points"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    dataset_id: Mapped[UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"))
+    point_id: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    language: Mapped[str] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(Text)
+    latitude: Mapped[float | None] = mapped_column(Double)
+    longitude: Mapped[float | None] = mapped_column(Double)
+    opening_hours: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    phones: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    emails: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    metro_stations: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    features: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    branch_code: Mapped[int | None]
+    source_url: Mapped[str] = mapped_column(Text)
+
+
 class Passage(Base):
     __tablename__ = "passages"
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     dataset_id: Mapped[UUID] = mapped_column(ForeignKey("datasets.id", ondelete="CASCADE"))
     page_id: Mapped[UUID] = mapped_column(ForeignKey("pages.id", ondelete="CASCADE"))
+    service_point_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("service_points.id", ondelete="CASCADE")
+    )
     position: Mapped[int]
     block_start: Mapped[int]
     block_end: Mapped[int]
@@ -79,5 +107,6 @@ class Passage(Base):
     passage_type: Mapped[str] = mapped_column(Text)
     display_text: Mapped[str] = mapped_column(Text)
     embedding_input: Mapped[str] = mapped_column(Text)
+    embedding_key: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     lexical: Mapped[str | None] = mapped_column(TSVECTOR)
