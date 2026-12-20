@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react'
+import {
+  fetchReadiness,
+  fetchSnapshots,
+  type ReadinessReport,
+  type SnapshotList,
+} from './api/client'
+
+type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
+
+function useLoad<T>(load: () => Promise<T>): Load<T> {
+  const [result, setResult] = useState<Load<T>>({ state: 'loading' })
+  useEffect(() => {
+    let cancelled = false
+    load()
+      .then((data) => !cancelled && setResult({ state: 'ok', data }))
+      .catch((error: unknown) => {
+        if (!cancelled) setResult({ state: 'error', message: String(error) })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [load])
+  return result
+}
+
+function Readiness({ result }: { result: Load<ReadinessReport> }) {
+  if (result.state === 'loading') return <p className="muted">Checking services…</p>
+  if (result.state === 'error') return <p className="error">{result.message}</p>
+  const report = result.data
+  return (
+    <>
+      <p className={report.ready ? 'ok' : 'error'}>
+        {report.ready ? 'All services ready' : 'Not ready'} · api {report.version}
+      </p>
+      <ul className="checks">
+        {report.checks.map((check) => (
+          <li key={check.name}>
+            <span className={check.status === 'ok' ? 'dot ok' : 'dot error'} aria-hidden />
+            <strong>{check.name}</strong>
+            <span className="muted">{check.detail ?? check.status}</span>
+            <span className="muted">{check.latency_ms} ms</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function Snapshots({ result }: { result: Load<SnapshotList> }) {
+  if (result.state === 'loading') return <p className="muted">Loading snapshots…</p>
+  if (result.state === 'error') return <p className="error">{result.message}</p>
+  if (result.data.snapshots.length === 0) {
+    return <p className="muted">No dataset yet. Upload an ABB export to build the first snapshot.</p>
+  }
+  return (
+    <ul className="checks">
+      {result.data.snapshots.map((snapshot) => (
+        <li key={snapshot.dataset_id}>
+          <strong>{snapshot.status}</strong>
+          <span>{snapshot.passage_count} passages</span>
+          <span className="muted">
+            {snapshot.collected_at ? new Date(snapshot.collected_at).toLocaleString() : 'not collected'}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export default function App() {
+  const readiness = useLoad(fetchReadiness)
+  const snapshots = useLoad(fetchSnapshots)
+  return (
+    <main>
+      <h1>ABB Bank assistant</h1>
+      <section>
+        <h2>Service status</h2>
+        <Readiness result={readiness} />
+      </section>
+      <section>
+        <h2>Snapshots</h2>
+        <Snapshots result={snapshots} />
+      </section>
+    </main>
+  )
+}

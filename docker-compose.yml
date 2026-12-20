@@ -1,0 +1,75 @@
+name: abb-assistant
+
+# Local passwords default to throwaway values; the database port is bound to localhost only.
+# Put OPENAI_API_KEY (and any overrides) in .env — see .env.example.
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: abb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_local}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-app_local}
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:-rag_local}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
+    healthcheck:
+      # TCP, not the socket: the image's init phase serves the socket before scripts finish.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d abb"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  rag:
+    build:
+      context: .
+      dockerfile: services/rag/Dockerfile
+    environment:
+      RAG_DATABASE_URL: postgresql+asyncpg://rag_svc:${RAG_DB_PASSWORD:-rag_local}@db:5432/abb
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    # Private: reachable only from the api container, as on Cloud Run.
+    expose:
+      - "8001"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  api:
+    build:
+      context: .
+      dockerfile: services/api/Dockerfile
+    environment:
+      APP_DATABASE_URL: postgresql+asyncpg://app_svc:${APP_DB_PASSWORD:-app_local}@db:5432/abb
+      APP_RAG_URL: http://rag:8001
+    depends_on:
+      rag:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+volumes:
+  pgdata:

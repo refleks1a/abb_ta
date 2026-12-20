@@ -1,0 +1,62 @@
+[project]
+name = "abb-ta"
+version = "0.1.0"
+description = "ABB Bank grounded Q&A: scraper, application API, RAG service"
+requires-python = ">=3.13"
+dependencies = []
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["packages/contracts", "services/api", "services/rag", "scraper"]
+
+[tool.uv.sources]
+abb-contracts = { workspace = true }
+abb-api = { workspace = true }
+abb-rag = { workspace = true }
+abb-scraper = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "abb-contracts",
+    "abb-api",
+    "abb-rag",
+    "abb-scraper",
+    "ruff>=0.17.8",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF", "PT"]
+# Azerbaijani text uses the dotless ı legitimately (sample questions, eval cases, tests).
+allowed-confusables = ["ı"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["abb_contracts", "abb_api", "abb_rag", "abb_scraper"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["packages/contracts", "services/api", "services/rag", "scraper", "scripts"]
+plugins = ["pydantic.mypy"]
+mypy_path = "packages/contracts/src:services/api/src:services/rag/src:scraper/src"
+explicit_package_bases = true
+
+[[tool.mypy.overrides]]
+module = ["pgvector.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["packages/contracts/tests", "services/api/tests", "services/rag/tests", "scraper/tests"]
+markers = ["integration: needs the Compose PostgreSQL (set DATABASE_URL_* env vars)"]
+addopts = "--import-mode=importlib"
