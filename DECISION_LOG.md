@@ -96,6 +96,67 @@ These entries record choices made before implementation. The checks in the last 
   - Regenerate the export with these fixes, freeze it and record its checksum.
   - Decide what the browser stores. Plain JSON does not fit in about 5 M characters. The options are lossless compression (gzip is about 4.7× smaller) or storing a subset, such as products and help pages without the news archive.
 
+## 2026-12-20 — Fetch runtime data from the site's own sources; export branches and ATMs as service points
+
+- **Context and evidence** — The user pointed out that "which branch or ATM is closest to me" is a likely top question, but the export had no branch or ATM data. The site's JavaScript showed why: the browser fills the service-network map and other widgets after the page arrives. The data comes from Next.js server actions (`getBranches`, `getCurrency`, `getDepositCalculator`, …) and a JSON gateway (`/web-api/service-network/atm`, `/web-api/cashback-categories`, …). Each page's CMS entry holds only a placeholder component.
+- **Decision or observation** —
+  - **Sources:** the scraper calls the same sources the pages call, in az, en and ru. Server-action ids change with each deployment, so they are read from the home page's scripts.
+  - **Language:** server actions take it from the path they are posted to; the gateway takes it from `Accept-Language`.
+  - **Placement:** each source is rendered where its placeholder sits:
+    - FaydaMax tiers and FAQ;
+    - cashback categories;
+    - 223 Faydalı Club partners with their malls;
+    - 78 awards;
+    - currency tables, using the six tabs the page shows rather than the 16 internal rate types;
+    - deposit, cash-loan, car-loan and mortgage calculator rates;
+    - the AI Nur page.
+  - **Labels:** table labels follow the visible UI. The currency tab labels were read in all three languages; the Azerbaijani calculator labels were read from the pages, and the English and Russian ones are translations.
+  - **Service points:** branches, departments, ATMs, payment terminals and offices abroad are exported with coordinates, hours, phones, metro stations and the site's filter labels ("Həftəsonu işləyən filiallar", "Seyf olan filiallar", "Cash-in", "24/7"). That makes "nearest" a distance query rather than a text search.
+  - **Left out on purpose:** branch directors' names (no answer needs them) and phone fields holding placeholders or coordinates.
+- **Practice to keep or change** —
+  - **Census:** every component that yields no text is counted, with example pages in the report. The census found gaps that had been in the export since the first crawl:
+    - tables stored as HTML strings;
+    - untitled fee records (DigiTransfer by country);
+    - documents inside report tabs.
+  - **Use it:** read the census after every crawl. It now lists only two explained items.
+- **Follow-up** — Day 4: answer location questions from service points. Use browser geolocation, or an area name matched against the bank's own addresses and metro stations; no third-party geocoder by default.
+
+## 2026-12-20 — Extract linked PDFs as pages; keep the regulatory archive out of the default scope
+
+- **Context and evidence** — The first export listed 20 linked documents and extracted none. Two gaps:
+  - **Missing link source:** documents attached through CMS file fields were never recorded.
+  - **Size of the archive:** the reports page alone attaches 499 PDFs (about 373 MB) of quarterly regulatory disclosures since 2016.
+- **Decision or observation** —
+  - **Pages:** linked PDFs become pages with `extraction: document`, so a PDF linked from 30 pages is stored once.
+  - **Library:** pdfplumber keeps tables as rows and columns ("1.1.1 · 1 illik · VISA Classic → 10"); pypdf flattened them into one stream.
+  - **Titles:** taken from descriptive link text, else the file name. Link texts like "View all tariffs" and PDF metadata titles ("PowerPoint Presentation") are not used.
+  - **Language:** detected from the text, because Russian pages link Azerbaijani PDFs.
+  - **Scope:** the 547 investor and regulatory documents are recorded with their tab names but not downloaded unless `--include-archive` is passed.
+  - **Not extracted:** non-PDF files, including the prize-draw winner spreadsheets, which hold personal data.
+- **Practice to keep or change** —
+  - **Scanned PDFs:** 16 have no text layer (among them the corporate presentation and a cash-loan leaflet). They are reported, not OCR'd.
+  - **Broken links on the site:** 8 linked files no longer exist, including the Russian card-tariff PDF and the Bizkart tariffs.
+  - **Footnote markers:** superscripts glue onto table values ("5005" is 500 with footnote 5).
+- **Follow-up** —
+  - The user decides on the archive and on OCR.
+  - Superseded versions of the standard terms (2021–2023) are extracted next to the current one (17.09.2026). Retrieval should prefer the latest version.
+
+## 2026-12-20 — Second full crawl: runtime data, documents, and service points included
+
+- **Context and evidence** — `data/exports/abb-2026-12-20.json`, crawled with the fixes above. The report also covers runtime requests and documents.
+- **Decision or observation** —
+  - **Pages:** 3,558 (az 1,255, en 1,129, ru 1,174), all through the CMS path; the HTML fallback was not needed.
+  - **Documents:** 159 (az 118, en 33, ru 8).
+  - **Service points:** 3,894 (per language: 79–80 branches, 8–9 departments, about 937 ATMs, 271 payment terminals, 2 offices abroad), all with coordinates.
+  - **Runtime requests:** 182, none failed.
+  - **Blocks:** table blocks rose from 114 to 203 and terms blocks from 605 to 864.
+  - **Size:** 18.6 MiB of JSON (16.7 M characters): pages 11.4 M, documents 3.9 M, service points 1.3 M. Gzipped: 4.0 MiB.
+  - **Census:** two explained items. The mortgage page's construction partners are logos with no names. Six English or Russian help pages have FAQ headings with no questions in the CMS.
+- **Practice to keep or change** — Uncompressed JSON is more than three times the roughly 5 M characters localStorage holds. Gzip bytes packed two per UTF-16 code unit would take about 2.1 M characters. Base64 would take about 5.3 M and would not fit.
+- **Follow-up** — Day 2:
+  - Measure the real quota in Chrome and store the dataset compressed.
+  - After the archive decision, regenerate the export, freeze it and record its SHA-256. The current export predates the content-hash fix, so it still holds a few duplicate PDFs.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

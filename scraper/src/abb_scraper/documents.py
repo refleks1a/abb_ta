@@ -140,6 +140,7 @@ def parse_pdf(
         return ParseFailure("no text layer (scanned PDF)")
     language = detect_language(text, linked.languages)
     title = _title(url, linked, language)
+    digest = content_hash(blocks)  # before the title: one file linked under two names is one
     blocks.insert(0, HeadingBlock(level=1, text=title))
     return Page(
         url=url,
@@ -147,7 +148,7 @@ def parse_pdf(
         title=title,
         language=language,
         collected_at=collected_at,
-        content_hash=content_hash(blocks),
+        content_hash=digest,
         extraction=Extraction.DOCUMENT,
         breadcrumb=[],
         blocks=blocks,

@@ -47,19 +47,34 @@ reach it.
 ## Scrape abb-bank.az
 
 ```bash
-uv run abb-scrape --out data/exports/abb.json                       # whole sitemap, ~20 min
+uv run abb-scrape --out data/exports/abb.json                       # whole site, ~25 min
 uv run abb-scrape --out data/exports/trial.json --languages az --limit 40
-uv run abb-scrape --out data/exports/one.json --url https://abb-bank.az/ferdi/kartlar/kredit-kartlari/tamkart-visa-classic
+uv run abb-scrape --out data/exports/one.json --no-documents --url https://abb-bank.az/ferdi/kartlar/kredit-kartlari/tamkart-visa-classic
 ```
+
+Options:
+
+| Option | Effect |
+|---|---|
+| `--no-runtime` | Skip the data the browser loads at runtime: branches, ATMs, rates, cashback and so on. |
+| `--no-documents` | Skip linked PDFs. |
+| `--include-archive` | Also extract the investor and regulatory report archive, about 500 PDFs. |
+| `--cache-dir` | Where downloaded PDFs are kept between runs. Default: `data/cache/documents`. |
 
 The scraper writes two files:
 
-- **The export** (`abb.json`): pages as typed blocks (headings, paragraphs, lists, tables, label/value tariff rows, FAQ pairs), each with its source CMS component, plus a crawl summary. This is the file you upload in the app.
-- **The report** (`abb.report.json`): one entry for every URL in the sitemap, saying whether it was extracted, skipped (and why) or failed (with the HTTP status).
+- **The export** (`abb.json`), the file you upload in the app. It holds:
+  - pages as typed blocks (headings, paragraphs, lists, tables, label/value tariff rows, FAQ pairs), each with its source CMS component;
+  - linked PDFs as pages of their own;
+  - branches, departments, ATMs, payment terminals and offices abroad as service points with coordinates;
+  - a crawl summary.
+- **The report** (`abb.report.json`) records an outcome for every sitemap URL, runtime request and linked document: extracted, skipped (with the reason) or failed (with the HTTP status). It also lists the pages of any CMS component that produced no text.
 
 How it works, in brief:
 
 - **Source of text:** the site is rendered by Next.js from a headless CMS. Tariff tabs and FAQ answers exist only in the page's embedded React Server Components payload, so the scraper reads the CMS data there. It falls back to the visible HTML only when a page has no CMS entry.
+- **Runtime data:** branch and ATM lists, cashback categories, Faydalı Club partners, FaydaMax tiers, calculator and currency rates, and awards are not in any page. The browser fetches them from Next.js server actions and the site's JSON gateway. The scraper calls the same sources in each language and places the content where the page shows it.
+- **Documents:** linked PDFs are extracted with pdfplumber, which keeps tables as rows and columns. Scanned PDFs, which have no text layer, are reported and skipped.
 - **Requests:** the site rejects non-browser clients with 403, so requests carry browser-like headers. Concurrency and delays stay low, `robots.txt` is honoured, and procurement tender notices are skipped as out of scope.
 
 Rationale: [DECISION_LOG.md](./DECISION_LOG.md).

@@ -2,50 +2,42 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
-## 2026-12-20 — Day 1 passed; scraper built and the first full crawl done
+## 2026-12-20 — Day 1 passed; scraper covers runtime data, PDFs, and branches and ATMs
 
 - **Resume here.** Start Day 2.
-  1. Re-run the full crawl with today's fixes: `uv run abb-scrape --out data/exports/abb-<date>.json`, about 19 minutes. Freeze it for evaluation and record its SHA-256.
-  2. Decide what the browser stores. The export is about 10.6 M characters against localStorage's roughly 5 M. Measure the real quota in Chrome, then choose between lossless compression and a subset.
-  3. Then build upload, chunking and embeddings.
-  4. Add `OPENAI_API_KEY` to `.env` and run `uv run --env-file .env python scripts/check_openai.py`.
+  1. Get the user's decision on the investor and regulatory archive (547 PDFs, about 373 MB) and on OCR for 16 scanned PDFs.
+  2. Re-run the full crawl, about 25 minutes, with cached PDFs. Freeze it for evaluation and record its SHA-256.
+  3. Store the dataset in localStorage compressed. The export is 16.7 M characters; packed gzip is about 2.1 M. Measure the real quota in Chrome first.
+  4. Build upload, chunking and embeddings.
+  5. Add `OPENAI_API_KEY` to `.env` and run `scripts/check_openai.py`.
 - **Work completed.**
-  - **Day 1 stack:** uv workspace; API and RAG services with health checks, migrations and per-service database roles; typed contracts; React status page with generated types; Compose; CI; Makefile; README.
-  - **Site inspection:** done in Chrome. Seeded `eval/cases/seed.jsonl` with 4 cases.
-  - **Scraper (`scraper/src/abb_scraper/`):**
-    - `flight.py`: decodes the RSC payload, resolves row references and matches the page entry by `url`, then by `slug`.
-    - `cms.py`: maps CMS components to blocks by the shape of their data.
-    - `text.py`: rich text, tables with merged cells expanded, linked documents.
-    - `page.py`: CMS first, HTML fallback, content hash.
-    - `crawl.py`: sitemap, robots rules with wildcards, browser-like headers, retries, a complete report, deduplication.
-    - `cli.py`: the `abb-scrape` command.
-    - 16 scraper tests, using two gzipped real pages as fixtures.
-  - **Export contract:** added `TermsBlock`, `SourceRef`, page `extraction`, `breadcrumb` and `published_on`, and `UrlReport.detail`. The export carries a `CrawlSummary`; the per-URL `CrawlReport` is a separate file.
-- **Decisions.** Seven entries dated 2026-12-20 in the [decision log](./DECISION_LOG.md):
-  - service roles;
-  - contracts and type generation;
-  - extracting from the CMS payload;
-  - language versions differ;
-  - crawl scope;
-  - browser-like headers (chosen by the user);
-  - empty entries and deduplication;
-  - first full crawl.
+  - **Day 1 stack:** services, database roles, contracts, frontend status page, Compose, CI.
+  - **Scraper:**
+    - CMS payload extraction with entry matching by `url` and by `slug`;
+    - **runtime sources** (`runtime.py`, `widgets.py`): server actions and the JSON gateway, rendered where each page shows them;
+    - **service points** (`service_points.py`): branches, departments, ATMs, payment terminals, offices abroad;
+    - **documents** (`documents.py`): PDFs extracted with pdfplumber, downloads cached;
+    - the census of components that yield no text.
+  - **Export:** schema version 2.
+  - **Tests:** 48 unit tests and 3 integration tests.
+  - **Repository:** created and pushed to `github.com/refleks1a/abb_ta` (private), in four commits so far.
+- **Decisions.** See the [decision log](./DECISION_LOG.md), entries dated 2026-12-20: runtime data and service points; linked PDFs and the archive scope; the second full crawl.
 - **Results.**
-  - **Day 1 acceptance: passed** and ticked in the roadmap.
-  - **Full crawl:** 3,550 pages extracted and 0 failed out of 7,424 URLs; 3,539 through the CMS path and 11 through the fallback.
-  - **Size:** 12.4 MiB JSON, 2.6 MiB gzipped. News is 45%, campaigns 16%, help pages 14%.
-  - **Checks:** `make check` passes, and all 31 tests pass, 3 of them integration tests.
+  - **Second full crawl:** 3,558 pages, 159 documents, 3,894 service points with coordinates; 182 runtime requests with no failures.
+  - **Size:** 18.6 MiB, 4.0 MiB gzipped.
+  - **Census:** two explained items.
+  - **Day 1 acceptance:** passed.
 - **Failures and recovery.**
-  - **Trial crawl:** empty CMS entries fell back to page chrome and produced false duplicates. Fixed by treating entries as authoritative.
-  - **Crawl report size:** the per-URL report inflated the export by about 1.1 MB. Moved it to a separate file.
-  - **Full crawl:** 11 English and Russian pages missed their entry because of slug typos, and HTML comments leaked React and Word markers. Fixed, and re-checked on the 12 affected pages, which now give 12 CMS pages with no junk. The current export predates these fixes; regenerate it before freezing.
+  - The first full crawl missed 11 English and Russian entries (slug typos) and leaked HTML comments. Fixed.
+  - The census exposed dropped HTML tables, untitled fee records and documents nested in tabs. Fixed and re-crawled.
+  - The landing-page renderer recursed into itself. Fixed before any crawl.
 - **Open items.**
-  - localStorage strategy (Day 2).
+  - The archive and OCR scope (user decision).
+  - The localStorage strategy.
   - OpenAI access is unverified.
-  - Tariff PDFs (20 linked documents) are recorded but their text is not extracted yet.
-  - Branch and ATM lists load at runtime, so they are not in the export.
-  - Some `/ru/` pages are untranslated Azerbaijani.
-  - Nothing is committed yet.
+  - Superseded standard-terms PDFs should rank below the current one.
+  - The current export has a few duplicate PDFs, which the next crawl removes.
+  - Mortgage construction partners exist only as logos.
 
 ## 2026-12-17 — Planning complete, ready for Day 1
 

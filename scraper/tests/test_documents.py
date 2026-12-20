@@ -81,3 +81,14 @@ def test_a_document_linked_from_many_pages_is_listed_once() -> None:
     )
     assert list(found) == [URL]
     assert found[URL].languages == ["az", "en"]
+
+
+def test_the_same_file_under_two_link_titles_has_one_content_hash() -> None:
+    first = parse_pdf(URL, PDF, LinkedFrom(["a"], ["en"], [("en", "Travel Card tariffs")]), NOW)
+    second = parse_pdf(
+        URL + "?v=2", PDF, LinkedFrom(["b"], ["az"], [("az", "Kart tarifləri")]), NOW
+    )
+    assert isinstance(first, Page)
+    assert isinstance(second, Page)
+    assert first.title != second.title
+    assert first.content_hash == second.content_hash
