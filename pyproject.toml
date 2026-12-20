@@ -38,6 +38,11 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF", "PT"]
 # Azerbaijani text uses the dotless ı legitimately (sample questions, eval cases, tests).
 allowed-confusables = ["ı", "–"]
 
+[tool.ruff.lint.per-file-ignores]
+# Matches Russian report titles: Cyrillic letters are the point, not look-alikes.
+"scraper/src/abb_scraper/archive.py" = ["RUF001"]
+"scraper/tests/test_archive.py" = ["RUF001"]
+
 [tool.ruff.lint.isort]
 known-first-party = ["abb_contracts", "abb_api", "abb_rag", "abb_scraper"]
 

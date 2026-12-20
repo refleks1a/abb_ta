@@ -6,10 +6,10 @@ row and the column. pdfplumber finds the tables; text outside them becomes parag
 page order.
 
 Scope: PDFs linked from crawled pages. Other formats are reported and skipped (the two
-spreadsheets the site links are prize-draw winner lists, which are personal data). The
-investor and regulatory archive (≈500 quarterly disclosures) is outside the default scope
-and reported as such; `include_archive` brings it in. Downloads are cached by URL, because
-CMS file names carry a content hash and never change in place.
+spreadsheets the site links are prize-draw winner lists, which are personal data). Of the
+report pages (≈550 disclosures since 2016, and similar series on the documents page), only
+the latest edition of each report type is extracted by default (see `archive`). Downloads
+are cached by URL, because CMS file names carry a content hash and never change in place.
 """
 
 import asyncio
@@ -36,10 +36,10 @@ from abb_contracts.export import (
     UrlOutcome,
     UrlReport,
 )
+from abb_scraper.archive import ArchiveScope, is_archive_page, latest_editions
 from abb_scraper.page import ParseFailure, content_hash
 from abb_scraper.text import clean
 
-ARCHIVE_PAGES = re.compile(r"^/(?:(?:en|ru)/)?(?:haqqimizda/hesabatlar|investorlarla-elaqe)/?$")
 MAX_BYTES = 60 * 1024 * 1024
 _AZERBAIJANI = set("əğışçöüƏĞİŞÇÖÜ")
 _LINE_GAP = 1.6  # a vertical gap above this many line heights starts a new paragraph
@@ -47,7 +47,7 @@ _LINE_GAP = 1.6  # a vertical gap above this many line heights starts a new para
 
 @dataclass(frozen=True)
 class DocumentConfig:
-    include_archive: bool = False
+    archive: ArchiveScope = ArchiveScope.LATEST
     cache_dir: Path | None = None
     delay_seconds: float = 0.5
     max_attempts: int = 3
@@ -75,14 +75,22 @@ def linked_documents(pages: list[Page]) -> dict[str, LinkedFrom]:
     return found
 
 
-def scope_reason(url: str, linked: LinkedFrom, config: DocumentConfig) -> str | None:
-    """Why a linked document is not extracted, or None to extract it."""
+def scope_reason(
+    url: str, linked: LinkedFrom, config: DocumentConfig, latest: set[str]
+) -> str | None:
+    """Why a linked document is not extracted, or None to extract it.
+
+    `latest` holds the archive's latest editions; documents also linked from an ordinary
+    page are always in scope.
+    """
     if not urlparse(url).path.lower().endswith(".pdf"):
         return "not a PDF"
-    if not config.include_archive and all(
-        ARCHIVE_PAGES.match(urlparse(page).path) for page in linked.pages
-    ):
-        return "investor and regulatory archive (outside default scope)"
+    if not all(is_archive_page(page) for page in linked.pages):
+        return None
+    if config.archive is ArchiveScope.NONE:
+        return "report page document (excluded)"
+    if config.archive is ArchiveScope.LATEST and url not in latest:
+        return "older or discontinued edition of a periodic report"
     return None
 
 
@@ -95,9 +103,10 @@ async def extract_documents(
     documents: list[Page] = []
     reports: list[UrlReport] = []
     linked = linked_documents(pages)
+    latest = latest_editions(pages)
     todo = []
     for url, sources in sorted(linked.items()):
-        reason = scope_reason(url, sources, config)
+        reason = scope_reason(url, sources, config, latest)
         if reason:
             reports.append(UrlReport(url=url, outcome=UrlOutcome.SKIPPED, reason=reason))
         else:

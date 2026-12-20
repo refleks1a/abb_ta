@@ -43,7 +43,7 @@ Some content is never in a page's payload: the browser loads it at runtime from 
 
 The scraper fetches these sources in each language and renders them where the page's placeholder component sits. Branches, ATMs and terminals are also exported as structured **service points** with coordinates, opening hours, metro stations and the site's own filter labels, so that "nearest" questions can be answered by distance. A census of components that yielded no text shows any runtime content still missing.
 
-Linked PDFs (tariffs, requisites, research) become pages of their own, with tables kept as rows and columns. The investor and regulatory archive (about 500 quarterly disclosures) is recorded but not extracted by default.
+Linked PDFs (tariffs, requisites, research) become pages of their own, with tables kept as rows and columns. The report pages (reports, documents, investor relations, procurement reports) also keep periodic series: about 550 disclosures since 2016, plus every past version of the standard terms. From these, only the latest edition of each report type is extracted, along with every undated document such as tariffs, forms and policies. That covers the current quarter's statements and risk reports, the latest IFRS statements, the sustainability report and the current standard terms. Older editions are recorded and reported as skipped.
 
 - Split prose at heading and paragraph boundaries. The initial target is 350–500 tokens per passage, with about 50 tokens of overlap when splitting a long section.
 - Keep an FAQ question with its answer. Split long tariff tables by row groups, repeating the column headers, units, qualifiers, and applicable footnotes.
@@ -99,7 +99,6 @@ The deployment target is Google Cloud Run with Cloud SQL for PostgreSQL. Serve t
 | Decision still open | Evidence needed |
 |---|---|
 | Final crawl scope and browser storage handling | Inspect the site and real export, document coverage, and verify the upload and local-storage flow. |
-| Investor and regulatory archive | About 500 PDFs (about 373 MB) of quarterly disclosures since 2016. Weigh investor questions against export size and retrieval noise. |
 | Area names for location questions | Measure how many districts, settlements and metro stations the service-point addresses cover before adding a gazetteer. |
 | Chunk size, overlap, and candidate counts | Compare retrieval coverage and answer quality on labeled passages, especially tariff tables. |
 | Azerbaijani lexical analysis | Inspect missed matches for inflections, aliases, and spelling variants before changing analyzers. |

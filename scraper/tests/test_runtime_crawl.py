@@ -21,6 +21,7 @@ BASE = "https://abb-bank.az"
 PDF = (Path(__file__).parent / "fixtures" / "travel-card-tariffs-en.pdf").read_bytes()
 PDF_URL = "https://cdn.abb-bank.az/Travel_Card_tariffs_EN_17_06_2026_322ffc7f46.pdf"
 ARCHIVE_PDF = "https://cdn.abb-bank.az/Maliyye_veziyyeti_2026_Q3_abcdef0123.pdf"
+OLDER_ARCHIVE_PDF = "https://cdn.abb-bank.az/Maliyye_veziyyeti_2026_Q2_abcdef0123.pdf"
 ACTION_IDS = {"getBranches": "40" + "a" * 40, "getBranchFilters": "00" + "b" * 40}
 CHUNK = "".join(
     f'let x=(0,v.createServerReference)("{action_id}",v.callServer,void 0,'
@@ -96,7 +97,12 @@ ARCHIVE_ENTRY = {
                                         "title": "2026-cı il, III rüb üzrə",
                                         "document": {"url": ARCHIVE_PDF, "ext": ".pdf",
                                                      "mime": "application/pdf"},
-                                    }
+                                    },
+                                    {
+                                        "title": "2026-cı il, II rüb üzrə",
+                                        "document": {"url": OLDER_ARCHIVE_PDF, "ext": ".pdf",
+                                                     "mime": "application/pdf"},
+                                    },
                                 ]
                             }
                         }
@@ -149,9 +155,36 @@ def handler(request: httpx.Request) -> httpx.Response:
     if path.startswith("/web-api/"):
         return httpx.Response(404, json={"message": "not found"})
     if request.url.host == "cdn.abb-bank.az":
-        return httpx.Response(200, content=PDF, headers={"content-type": "application/pdf"})
+        body = _text_pdf(f"Statement of financial position {path}") if "Maliyye" in path else PDF
+        return httpx.Response(200, content=body, headers={"content-type": "application/pdf"})
     entry = ARCHIVE_ENTRY if path == "/haqqimizda/hesabatlar" else ENTRY
     return httpx.Response(200, text=_page_html(entry), headers={"content-type": "text/html"})
+
+
+def _text_pdf(text: str) -> bytes:
+    """A one-page PDF with a line of ASCII text."""
+    stream = f"BT /F1 11 Tf 40 720 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R"
+        b" /Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+    return bytes(out)
 
 
 def _cached(directory: Path) -> list[Path]:
@@ -179,7 +212,7 @@ async def test_runtime_data_documents_and_service_points(tmp_path: Path) -> None
     )
     assert cashback.source is not None
     assert cashback.source.component == "ui-sections.cashback-categories"
-    # The report-archive PDF is recorded with its tab as context, but not downloaded.
+    # Archive PDFs are recorded with their tab as context; only the latest is extracted.
     archive = next(p for p in export.pages if p.url == archive_url)
     titles = {d.url: d.title for d in archive.linked_documents}
     assert titles[ARCHIVE_PDF] == "Maliyyə vəziyyəti: 2026-cı il, III rüb üzrə"
@@ -203,10 +236,13 @@ async def test_runtime_data_documents_and_service_points(tmp_path: Path) -> None
     assert (atms[0].latitude, atms[0].longitude) == (40.4467, 49.7746)
 
     outcomes = {entry.url: (entry.outcome, entry.reason) for entry in report.urls}
-    assert outcomes[ARCHIVE_PDF] == (
+    assert outcomes[ARCHIVE_PDF] == (UrlOutcome.EXTRACTED, None)
+    assert outcomes[OLDER_ARCHIVE_PDF] == (
         UrlOutcome.SKIPPED,
-        "investor and regulatory archive (outside default scope)",
+        "older or discontinued edition of a periodic report",
     )
+    latest = next(p for p in export.pages if p.url == ARCHIVE_PDF)
+    assert latest.title == "Maliyyə vəziyyəti: 2026-cı il, III rüb üzrə"
     assert outcomes[PDF_URL] == (UrlOutcome.EXTRACTED, None)
     assert outcomes[f"{BASE}/ [server action getAwards]"] == (
         UrlOutcome.FAILED,

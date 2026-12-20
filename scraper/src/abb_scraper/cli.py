@@ -8,6 +8,7 @@ from collections import Counter
 from pathlib import Path
 
 from abb_contracts.export import DatasetExport, Extraction, UrlOutcome
+from abb_scraper.archive import ArchiveScope
 from abb_scraper.crawl import CrawlConfig, crawl
 from abb_scraper.documents import DocumentConfig
 
@@ -26,9 +27,12 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--no-documents", action="store_true", help="skip linked documents")
     parser.add_argument(
-        "--include-archive",
-        action="store_true",
-        help="also extract the investor and regulatory report archive (~500 PDFs)",
+        "--archive",
+        type=ArchiveScope,
+        choices=list(ArchiveScope),
+        default=ArchiveScope.LATEST,
+        help="investor and regulatory reports: latest edition of each type (default), "
+        "all ~550, or none",
     )
     parser.add_argument(
         "--cache-dir",
@@ -48,7 +52,7 @@ def main(argv: list[str] | None = None) -> None:
         documents=None
         if args.no_documents
         else DocumentConfig(
-            include_archive=args.include_archive,
+            archive=args.archive,
             cache_dir=args.cache_dir,
             delay_seconds=args.delay,
         ),

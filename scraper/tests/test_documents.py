@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from abb_contracts.export import Extraction, LinkedDocument, Page, ParagraphBlock, TableBlock
+from abb_scraper.archive import ArchiveScope
 from abb_scraper.documents import (
     DocumentConfig,
     LinkedFrom,
@@ -56,16 +57,23 @@ def test_language_comes_from_the_text_not_the_linking_page() -> None:
     assert detect_language("General Card Tariffs", ["az"]) == "en"
 
 
-def test_scope_skips_non_pdfs_and_the_report_archive_unless_asked() -> None:
+def test_scope_keeps_the_archive_s_latest_editions_unless_told_otherwise() -> None:
     archive = LinkedFrom(["https://abb-bank.az/haqqimizda/hesabatlar"], ["az"], [])
     product = LinkedFrom(["https://abb-bank.az/ferdi/kartlar"], ["az"], [])
-    default, everything = DocumentConfig(), DocumentConfig(include_archive=True)
-    assert scope_reason("https://cdn.abb-bank.az/q.pdf", archive, default) == (
-        "investor and regulatory archive (outside default scope)"
+    latest, older = "https://cdn.abb-bank.az/q3.pdf", "https://cdn.abb-bank.az/q2.pdf"
+    default = DocumentConfig()
+    assert scope_reason(latest, archive, default, {latest}) is None
+    assert scope_reason(older, archive, default, {latest}) == (
+        "older or discontinued edition of a periodic report"
     )
-    assert scope_reason("https://cdn.abb-bank.az/q.pdf", archive, everything) is None
-    assert scope_reason("https://cdn.abb-bank.az/q.pdf", product, default) is None
-    assert scope_reason("https://cdn.abb-bank.az/winners.xlsx", product, default) == "not a PDF"
+    assert scope_reason(older, archive, DocumentConfig(archive=ArchiveScope.ALL), set()) is None
+    assert scope_reason(latest, archive, DocumentConfig(archive=ArchiveScope.NONE), {latest}) == (
+        "report page document (excluded)"
+    )
+    assert scope_reason(older, product, default, set()) is None  # linked from a product page
+    assert scope_reason("https://cdn.abb-bank.az/winners.xlsx", product, default, set()) == (
+        "not a PDF"
+    )
 
 
 def test_a_document_linked_from_many_pages_is_listed_once() -> None:
