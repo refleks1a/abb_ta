@@ -58,7 +58,7 @@ Options:
 |---|---|
 | `--no-runtime` | Skip the data the browser loads at runtime: branches, ATMs, rates, cashback and so on. |
 | `--no-documents` | Skip linked PDFs. |
-| `--archive latest\|all\|none` | PDFs linked only from the report pages (reports, documents, investor relations, procurement reports). `latest` (default) extracts every undated document and the latest edition of each periodic report; `all` extracts all 635 or so; `none` extracts none of them. |
+| `--archive latest\|all\|none` | PDFs linked only from the report pages (reports, documents, investor relations, procurement reports). `latest` (default) extracts every undated document and the latest edition of each periodic report; `all` extracts all of them, about 650; `none` extracts none of them. |
 | `--cache-dir` | Where downloaded PDFs are kept between runs. Default: `data/cache/documents`. |
 
 The scraper writes two files:

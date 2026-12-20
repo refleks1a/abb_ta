@@ -131,14 +131,14 @@ These entries record choices made before implementation. The checks in the last 
   - **Library:** pdfplumber keeps tables as rows and columns ("1.1.1 · 1 illik · VISA Classic → 10"); pypdf flattened them into one stream.
   - **Titles:** taken from descriptive link text, else the file name. Link texts like "View all tariffs" and PDF metadata titles ("PowerPoint Presentation") are not used.
   - **Language:** detected from the text, because Russian pages link Azerbaijani PDFs.
-  - **Scope:** the 547 investor and regulatory documents are recorded with their tab names but not downloaded unless `--include-archive` is passed.
+  - **Scope:** the 547 investor and regulatory documents are recorded with their tab names. Which of them to extract was left to the user (see the archive entry below).
   - **Not extracted:** non-PDF files, including the prize-draw winner spreadsheets, which hold personal data.
 - **Practice to keep or change** —
   - **Scanned PDFs:** 16 have no text layer (among them the corporate presentation and a cash-loan leaflet). They are reported, not OCR'd.
   - **Broken links on the site:** 8 linked files no longer exist, including the Russian card-tariff PDF and the Bizkart tariffs.
   - **Footnote markers:** superscripts glue onto table values ("5005" is 500 with footnote 5).
 - **Follow-up** —
-  - The user decides on the archive and on OCR.
+  - OCR is not done for now. Skipping it is recommended, pending the user's confirmation. The archive scope was left to the user (see the archive entry below).
   - Superseded versions of the standard terms (2021–2023) are extracted next to the current one (17.09.2026). Retrieval should prefer the latest version.
 
 ## 2026-12-20 — Second full crawl: runtime data, documents, and service points included
@@ -156,6 +156,30 @@ These entries record choices made before implementation. The checks in the last 
 - **Follow-up** — Day 2:
   - Measure the real quota in Chrome and store the dataset compressed.
   - After the archive decision, regenerate the export, freeze it and record its SHA-256. The current export predates the content-hash fix, so it still holds a few duplicate PDFs.
+
+## 2026-12-20 — Report pages: extract the latest edition of each periodic report
+
+- **Context and evidence** — The user chose to include the latest edition of each archive report type. Periodic series are not only on the reports page:
+  - **Documents page** (`/haqqimizda/senedler`): earnings per share since 2018, shareholder structure since 2019, related-party transactions, auditor information and complaint summaries.
+  - **Standard-terms page:** lists five superseded versions of the terms next to the current one.
+  - **Investor relations and procurement reports:** repeat subsets a quarter or a year behind.
+
+  About 650 PDFs are linked only from these pages.
+- **Decision or observation** —
+  - **Default scope** (`--archive latest`): every undated document (tariffs, forms, policies) and the latest edition of each periodic report type. `all` and `none` remain available.
+  - **Report type:** the link title without its period, compared as a set of words. Periods are parsed from Azerbaijani, English and Russian titles: quarters, month counts and dates.
+  - **Picking the edition:** within one page, the CMS order decides (newest first), because titles carry typos: "First quarter of 20256" is the third-quarter 2026 file. Between pages, the later period wins.
+  - **Stale types:** an edition more than a year behind the newest document in its tab is a renamed or discontinued type, and is left out.
+  - **Per language:** the choice is made per language. An English or Russian page that lags a year adds one older, small file at most.
+- **Practice to keep or change** —
+  - **The leak:** a document also linked from an ordinary page is always in scope. That is how the superseded terms slipped through until the standard-terms page was listed as a report page.
+  - **Check after each crawl:** scan ordinary pages for dated series. Only the standard-terms page had one; the policies page holds two different current documents.
+- **Follow-up** — Third full crawl:
+  - **Documents:** 138 extracted (az 97, en 33, ru 8), with 1,206 tables.
+  - **Report pages:** 73 documents extracted; 555 older or discontinued editions recorded and skipped.
+  - **Standard terms:** only the current version (17.09.2026) is extracted.
+  - **Size:** 17.1 M characters (19.1 MiB), 4.2 MiB gzipped. Documents account for 4.4 M characters.
+  - **Checksum:** SHA-256 `7bd85c339f86cb7a109b8496232bd373b42f212e9a6e2d1a2f6887d3c1f98ff1`.
 
 ## Entry template
 

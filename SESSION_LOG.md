@@ -5,26 +5,25 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 ## 2026-12-20 — Day 1 passed; scraper covers runtime data, PDFs, and branches and ATMs
 
 - **Resume here.** Start Day 2.
-  1. Get the user's decision on the investor and regulatory archive (547 PDFs, about 373 MB) and on OCR for 16 scanned PDFs.
-  2. Re-run the full crawl, about 25 minutes, with cached PDFs. Freeze it for evaluation and record its SHA-256.
-  3. Store the dataset in localStorage compressed. The export is 16.7 M characters; packed gzip is about 2.1 M. Measure the real quota in Chrome first.
-  4. Build upload, chunking and embeddings.
-  5. Add `OPENAI_API_KEY` to `.env` and run `scripts/check_openai.py`.
+  1. Freeze `data/exports/abb-2026-12-20.json` for evaluation (SHA-256 `7bd85c33…`; the full value is in the decision log). It comes from the third full crawl.
+  2. Store the dataset in localStorage compressed. The export is 17.1 M characters; packed gzip is about 2.2 M. Measure the real quota in Chrome first.
+  3. Build upload, chunking and embeddings.
+  4. Add `OPENAI_API_KEY` to `.env` and run `scripts/check_openai.py`.
 - **Work completed.**
   - **Day 1 stack:** services, database roles, contracts, frontend status page, Compose, CI.
   - **Scraper:**
     - CMS payload extraction with entry matching by `url` and by `slug`;
     - **runtime sources** (`runtime.py`, `widgets.py`): server actions and the JSON gateway, rendered where each page shows them;
     - **service points** (`service_points.py`): branches, departments, ATMs, payment terminals, offices abroad;
-    - **documents** (`documents.py`): PDFs extracted with pdfplumber, downloads cached;
+    - **documents** (`documents.py`, `archive.py`): PDFs extracted with pdfplumber, downloads cached; from the report pages, only the latest edition of each periodic report;
     - the census of components that yield no text.
   - **Export:** schema version 2.
-  - **Tests:** 48 unit tests and 3 integration tests.
-  - **Repository:** created and pushed to `github.com/refleks1a/abb_ta` (private), in four commits so far.
-- **Decisions.** See the [decision log](./DECISION_LOG.md), entries dated 2026-12-20: runtime data and service points; linked PDFs and the archive scope; the second full crawl.
+  - **Tests:** 54 unit tests and 3 integration tests.
+  - **Repository:** created and pushed to `github.com/refleks1a/abb_ta` (private).
+- **Decisions.** See the [decision log](./DECISION_LOG.md), entries dated 2026-12-20: runtime data and service points; linked PDFs; the second full crawl; report pages (latest edition of each periodic report, chosen by the user).
 - **Results.**
-  - **Second full crawl:** 3,558 pages, 159 documents, 3,894 service points with coordinates; 182 runtime requests with no failures.
-  - **Size:** 18.6 MiB, 4.0 MiB gzipped.
+  - **Third full crawl:** 3,558 pages, 138 documents, 3,894 service points with coordinates; 182 runtime requests with no failures.
+  - **Size:** 19.1 MiB, 4.2 MiB gzipped.
   - **Census:** two explained items.
   - **Day 1 acceptance:** passed.
 - **Failures and recovery.**
@@ -32,11 +31,9 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - The census exposed dropped HTML tables, untitled fee records and documents nested in tabs. Fixed and re-crawled.
   - The landing-page renderer recursed into itself. Fixed before any crawl.
 - **Open items.**
-  - The archive and OCR scope (user decision).
+  - OCR for 18 scanned PDFs: not done. Skipping is recommended; awaiting the user's confirmation.
   - The localStorage strategy.
   - OpenAI access is unverified.
-  - Superseded standard-terms PDFs should rank below the current one.
-  - The current export has a few duplicate PDFs, which the next crawl removes.
   - Mortgage construction partners exist only as logos.
 
 ## 2026-12-17 — Planning complete, ready for Day 1
