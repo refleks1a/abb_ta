@@ -1,0 +1,92 @@
+# ABB AI Engineer case study — architecture decisions
+
+This record captures the design before implementation. The one-week assignment ends with a code submission to HR, a live demo, and a code walkthrough. The source of the requirements is [ABB’s case study](./ABB_DS_SW_CASE_STUDY.docx).
+
+## Assignment scope
+
+Scrape textual content from ABB’s official website. Let users upload the extracted dataset and save it in browser `localStorage`. Once processing succeeds, provide a chat grounded in that dataset using an OpenAI model. Use JSON between microservices, persist questions, answers, and timestamps, visualize interactions with a charting library, and package the application with Docker. ABB evaluates functionality, code quality, resource use and response time, UI design, and documentation.
+
+Our additions are verifiable source passages, two-card comparisons, a one-click refresh, streamed answers, a hosted demo, and a reproducible retrieval evaluation.
+
+## System boundaries
+
+One repository contains a Python scraper, two typed async FastAPI services, and a React/TypeScript frontend. Docker Compose runs the application locally.
+
+| Component | Responsibility |
+|---|---|
+| Scraper | Crawl ABB with bounded concurrency using HTTPX and Beautiful Soup. Export structured JSON suitable for upload or automated ingestion. |
+| Frontend | Handle file upload and local storage, show indexing progress, stream chat, display source passages and comparison tables, and chart interaction data with Recharts. |
+| Application API | Own conversations, snapshot selection, messages, timestamps, completion status, and analytics. Coordinate ingestion and forward streamed responses to the browser. |
+| RAG service | Own source snapshots, passage creation, embeddings, indexing, retrieval, reranking experiments, and grounded generation. Call OpenAI through its SDK. |
+| PostgreSQL | Use separate schemas for application and RAG data, each owned by its service's own database role so neither service can read the other's tables. Store passages, embeddings, and lexical indexes together with pgvector and PostgreSQL full-text search. |
+
+The application API calls the RAG service over HTTP with JSON requests. Streaming endpoints carry incremental events. The browser communicates with the application API. Keep the OpenAI key server-side.
+
+## Upload, refresh, and snapshot identity
+
+- **Upload dataset** saves the extracted file in browser local storage and submits it for indexing. Measure the size of a real export early, test lossless compression, and surface storage quota failures in the UI.
+- **Refresh from ABB** starts a background scrape and feeds its output into the same indexing pipeline. Return a job ID, show progress, and reuse the active job on repeat clicks. Reuse embeddings when their input and embedding configuration are identical.
+- **Publish on success.** Build a new snapshot before making it the default for new chats. A failed refresh leaves the last ready snapshot available.
+- **Pin each conversation to a snapshot.** The API resolves the dataset ID from the conversation and passes it to every retrieval branch. Show the collection date in the UI. A Friday refresh can change the answer in a new chat while a Monday chat still cites Monday’s saved passage.
+
+## Ingestion and provenance
+
+Preserve headings, paragraphs, lists, FAQ pairs, and table structure in the export. Retain source snapshots for completeness and omit repeated navigation and boilerplate from searchable text.
+
+ABB's pages are rendered by Next.js from a headless CMS, and tariff tabs and FAQ answers exist only in the React Server Components payload. The scraper therefore reads the page entry's CMS `sections` and maps each component to an export block (headings, paragraphs, lists, label/value terms, tables, FAQ pairs), keeping the component and CMS ID for tracing. It falls back to visible text when no entry is found. Language versions differ in content, so every page and passage keeps its language.
+
+- Split prose at heading and paragraph boundaries. The initial target is 350–500 tokens per passage, with about 50 tokens of overlap when splitting a long section.
+- Keep an FAQ question with its answer. Split long tariff tables by row groups, repeating the column headers, units, qualifiers, and applicable footnotes.
+- Embed the page title, product name when known, heading path, and passage text. Keep the source passage separately so **View source** can show the saved wording, page title, collection date, and live URL.
+
+| Record | Fields needed for retrieval, reproducibility, or display |
+|---|---|
+| Snapshot and ingestion run | Dataset ID, checksum, status, parser and chunker versions, embedding model and dimensions |
+| Page | Page and dataset IDs, canonical URL, title, language, collection time, content hash, structured source blocks |
+| Passage | Passage and source IDs, block position, heading path, product ID when known, passage type, display text, embedding input, vector, lexical terms |
+| Conversation and message | Conversation and dataset IDs, original question, resolved query, answer, cited passage IDs, timestamps, interaction type, completion status, timings |
+
+## Retrieval and generation
+
+1. **Resolve conversation context.** Use recent turns and previously selected or cited products to rewrite incomplete follow-ups into standalone retrieval queries. If “that card” could refer to two cards, ask which one. Use history to resolve the subject and the uploaded corpus to establish product facts.
+2. **Select the retrieval plan.** A direct question triggers one search. A two-card comparison triggers parallel searches scoped to each card and the requested attributes. The card selectors and conversational comparisons use the same plan.
+3. **Run hybrid search.** Start with OpenAI `text-embedding-3-small` at 1,536 dimensions, exact cosine search in pgvector, and PostgreSQL full-text search with a GIN index. For the lexical baseline, use the `simple` configuration and weight product names and aliases above body text. Both search branches filter by snapshot.
+4. **Fuse and optionally rerank.** Start with 20 candidates per branch, merge with reciprocal rank fusion, and deduplicate by passage ID. Trial `BAAI/bge-reranker-v2-m3` on roughly 12 candidates and pass about four to six passages to generation. Preserve evidence for both cards in a comparison. Tune these counts through evaluation.
+5. **Generate and cite.** Assign source IDs to retrieved passages and validate cited IDs against that set. Evaluate separately whether each source supports the claim. Cite each comparison cell and show “Not found in the uploaded data” for unsupported attributes. Preserve distinctions such as domestic versus foreign ATM fees.
+
+This combines conversational rewriting, adaptive decomposition for comparisons, and hybrid retrieval in a bounded Python workflow. Open-ended agent planning and graph retrieval are outside the initial design because the data source and supported retrieval paths are already known.
+
+**Why pgvector?** The workload needs snapshot and product filters, lexical search, vector search, and citation lookup over the same passages. PostgreSQL supports these in one store. FAISS would require coordinating index files and passage metadata. Chroma supports filtered retrieval but would add a second store. Measure corpus size and deployed retrieval latency before considering an HNSW index or a dedicated vector service.
+
+## Streaming and analytics
+
+Stream OpenAI text deltas through both services to the browser using server-sent events consumed with `fetch`. Show searching, writing, and complete states. Render recognized citations as their markers complete and comparison rows when their cells and references are available. Mark interrupted streams explicitly. Measure time to first **answer text** separately from time to the first status event.
+
+Store interaction history in PostgreSQL. Chart questions over time and the frequency of answers with missing information. Distinguish incomplete turns from completed answers in analytics.
+
+## Observability and experiments
+
+| Tool | Purpose |
+|---|---|
+| Python logging and Google Cloud Logging | Emit structured JSON events to stdout with severity, service, stage, job or trace ID, duration, and error type. Keep raw user conversations out of operational logs. |
+| OpenTelemetry | Propagate trace context across both services. Trace rewriting, dense and lexical search, fusion, reranking, generation, and ingestion. |
+| Prometheus | Track request and error counts, stage latency, time to first answer text, total latency, indexing failures, and interrupted streams. Use low-cardinality labels. On Cloud Run, use managed Prometheus collection. |
+| Langfuse, Git, and a Python evaluation runner | Version labeled cases in Git, run reproducible experiments, and inspect per-case traces and scores in Langfuse. Use curated cases for full-content traces. |
+
+Start with about 30 hand-labeled cases against a frozen ABB snapshot. Include Azerbaijani and English questions, inflection variants, similar product names, ambiguous follow-ups, missing information, and comparisons. Label evidence by source page, section, and quotation so chunking experiments can reuse the labels. Reserve some cases for a final check.
+
+Compare **dense only**, **hybrid**, and **hybrid plus reranking** with the same corpus, chunks, generation prompt, and questions. Track evidence in the top five, coverage of both products, correct reference resolution or clarification, factual and citation accuracy, appropriate abstention, token use, and latency. Check values, currencies, units, and qualifiers. Report counts alongside percentages. Record the Git commit, snapshot checksum, model and prompt versions, and retrieval configuration for each run.
+
+## Deployment and open decisions
+
+The deployment target is Google Cloud Run with Cloud SQL for PostgreSQL. Serve the React build from the public application service, keep the RAG service private with service-to-service authentication, and run the scraper as a Cloud Run Job. Provide a pre-indexed snapshot for reviewers, protect upload and refresh operations, and cap demo usage. Keep the Docker Compose entry point and add CI for type checks and tests.
+
+| Decision still open | Evidence needed |
+|---|---|
+| Final crawl scope and browser storage handling | Inspect the site and real export, document coverage, and verify the upload and local-storage flow. |
+| Chunk size, overlap, and candidate counts | Compare retrieval coverage and answer quality on labeled passages, especially tariff tables. |
+| Azerbaijani lexical analysis | Inspect missed matches for inflections, aliases, and spelling variants before changing analyzers. |
+| Reranker default and vector index type | Measure quality gains, first-answer latency, and deployed retrieval latency at the actual corpus size. |
+| OpenAI generation model | Choose and record the model used for the quality, latency, and cost baseline. |
+
+Update this record when measurements change a decision. Keep the experiment run or trace that motivated the change.

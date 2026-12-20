@@ -1,0 +1,65 @@
+# ABB case study roadmap
+
+Use Day 1 through Day 7 relative to the start of implementation. Tick a milestone after its acceptance check passes. The [assignment](./ABB_DS_SW_CASE_STUDY.docx) defines the deliverables, the [architecture](./ARCHITECTURE.md) describes the design, and the [decision log](./DECISION_LOG.md) records what we learn.
+
+The first working demo is due on Day 3: a reviewer uploads a real ABB export, asks a question, opens its source, and sees the interaction in a chart. The rest of the week builds on that path.
+
+## Day 1 — Inspect the source and establish the development environment
+
+- Inspect ABB’s site structure, language variants, product pages, FAQs, and tariffs. Identify text that requires special handling, such as linked documents or dynamically rendered tables. Define how the scraper will report discovered, extracted, skipped, and failed URLs.
+- Export representative pages for two cards. Preserve headings, table headers, units, footnotes, canonical URLs, and collection dates. Hand-label a few questions and supporting excerpts before building retrieval.
+- Bring up the two FastAPI services, React app, and PostgreSQL with pgvector under Docker Compose. Establish migrations, service health checks, typed JSON contracts, and CI checks. Confirm access to the required OpenAI models and identify any cloud setup dependencies early.
+
+- [x] **Acceptance check.** Start the stack from the documented commands, pass a request between services, and trace one tariff value in the sample export back to its row, column, and qualifier. *(Passed 2026-12-20: `make up` from a clean volume; API → RAG → database; TamKart Classic → Tariflər → Komissiya traced in `abb-2026-12-20.json` to CMS term #11861 with both conditions. See the [session log](./SESSION_LOG.md).)*
+
+## Day 2 — Build upload, ingestion, and the first searchable snapshot
+
+- Run the scraper across the agreed scope and inspect the crawl report. Measure the real export against browser local storage. Try lossless compression if needed and make a quota failure visible to the user.
+- Implement upload, local persistence, processing status, structure-aware chunking, and batched embeddings. Store source passages and vectors together. Publish a snapshot after indexing succeeds.
+- Freeze an export for evaluation and record its checksum. Use exact cosine search as the first retrieval baseline.
+
+- [ ] **Acceptance check.** Reload the browser and recover the uploaded dataset. Retrieve a labeled passage from the ready snapshot by question. Record actual coverage, export size, passage count, and any unresolved storage limitation.
+
+## Day 3 — Deliver the first end-to-end demo
+
+- Pin a conversation to a ready snapshot. Send a question from React through both services to OpenAI and stream the answer back. Make each citation open its saved passage, title, collection date, and live URL.
+- Persist the question, answer, timestamp, and completion state. Populate the interaction chart from PostgreSQL. Add structured logs and propagate a trace ID across both services.
+- Exercise a supported question, an unsupported question, and a stream interrupted by the client.
+
+- [ ] **Acceptance check.** From the browser, complete the upload-to-chart demo. Verify a fee against its saved source and confirm an interrupted answer is recorded separately from a completed one.
+
+## Day 4 — Add hybrid retrieval, follow-ups, and card comparisons
+
+- Run dense and lexical retrieval in parallel, fuse the rankings, and filter both branches by snapshot. Keep dense-only search available for the experiment.
+- Resolve references from recent turns and ask for clarification when two products fit. Support two-card comparisons through the selectors and chat, retrieving evidence separately for each card.
+- Expand the evaluation set toward 30 labeled cases, including Azerbaijani and English questions, similar names, missing facts, and ambiguous follow-ups. Reserve a subset for the final check.
+
+- [ ] **Acceptance check.** Ask about one card, follow up without naming it, then compare two cards. Inspect evidence for both products and verify that a missing fee is displayed as unknown. Repeat an ambiguous follow-up and confirm that the app asks which card the user means.
+
+## Day 5 — Complete refresh and measure the retrieval choices
+
+- Connect **Refresh from ABB** to the shared ingestion pipeline. Report progress, reuse an active job on repeat clicks, and reuse unchanged embeddings. Test success and interruption against an existing chat.
+- Run dense-only, hybrid, and hybrid-plus-reranking configurations on the frozen snapshot using the Python runner and Langfuse. Hold the other settings fixed. Compare top-five evidence coverage, citation and answer accuracy, time to first answer text, and token use. Review at least one individual failure.
+- Add OpenTelemetry spans for retrieval and generation, plus Prometheus metrics for errors, stage latency, and interrupted streams. Record the chosen retrieval default and its evidence in the decision log.
+
+- [ ] **Acceptance check.** A failed refresh leaves an earlier citation usable. A successful refresh is selectable for a new chat. A reviewer can reproduce the retrieval comparison from the recorded configuration and inspect a trace explaining one result.
+
+## Day 6 — Deploy and verify the reviewer experience
+
+- Deploy the public application and private RAG service to Cloud Run, provision Cloud SQL with pgvector, and run refresh as a Cloud Run Job. Protect ingestion actions, set demo usage limits, and preload a real snapshot.
+- Test streaming through the hosted URL. Inspect logs and metrics for a completed request and a failed job. Check that a reviewer can open chat, compare cards, inspect sources, and view charts.
+- Run the reserved evaluation cases against the chosen configuration. Record observed limitations and deployed retrieval latency.
+
+- [ ] **Acceptance check.** From a fresh browser session, complete a cited conversation on the hosted app and find its trace. Repeat the core demo locally with Compose so both delivery paths are verified.
+
+## Day 7 — Rehearse, fix blockers, and prepare the handoff
+
+- Finish the README with setup, environment variables, scrape and upload commands, deployment details, evaluation commands, results, and known limitations. Verify startup from a clean checkout.
+- Rehearse a short walkthrough: upload a snapshot, ask an Azerbaijani follow-up, compare two cards, inspect a citation, and show the interaction chart. Prepare one experiment that explains a design choice and one failure that shows the system’s limits.
+- Check the final revision against the Word brief, run CI, verify the hosted link, and prepare the code and demo instructions for the HR submission.
+
+- [ ] **Acceptance check.** A reviewer can run the submitted revision using the README, reproduce the documented experiment, and follow the demo without manual database edits.
+
+## If time gets tight
+
+Protect the assignment workflow first: scraping, browser upload and persistence, grounded chat through the two services, stored history, charts, Docker, and documentation. Use the Day 3 demo as the regression check. Time-box reranker tuning and dashboard polish before cutting into deployment verification or rehearsal. Record any deferred work and the evidence behind that choice in the decision log.
