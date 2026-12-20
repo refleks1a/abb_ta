@@ -32,9 +32,13 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
 
 - Run dense and lexical retrieval in parallel, fuse the rankings, and filter both branches by snapshot. Keep dense-only search available for the experiment.
 - Resolve references from recent turns and ask for clarification when two products fit. Support two-card comparisons through the selectors and chat, retrieving evidence separately for each card.
+- Answer location questions ("nearest branch or ATM", "open on Saturday", "cash-in ATM in Xırdalan") from the exported service points:
+  - take the browser's geolocation or a named area resolved from the bank's own addresses and metro stations;
+  - filter by kind and feature, then rank by distance;
+  - cite the service-network page.
 - Expand the evaluation set toward 30 labeled cases, including Azerbaijani and English questions, similar names, missing facts, and ambiguous follow-ups. Reserve a subset for the final check.
 
-- [ ] **Acceptance check.** Ask about one card, follow up without naming it, then compare two cards. Inspect evidence for both products and verify that a missing fee is displayed as unknown. Repeat an ambiguous follow-up and confirm that the app asks which card the user means.
+- [ ] **Acceptance check.** Ask about one card, follow up without naming it, then compare two cards. Inspect evidence for both products and verify that a missing fee is displayed as unknown. Repeat an ambiguous follow-up and confirm that the app asks which card the user means. Ask for the nearest cash-in ATM to a named district and to a shared location, and check the distances.
 
 ## Day 5 — Complete refresh and measure the retrieval choices
 

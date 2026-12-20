@@ -8,6 +8,7 @@ dependencies = [
     "beautifulsoup4>=4.15.0",
     "httpx>=0.29.0",
     "lxml>=6.2.1",
+    "pdfplumber>=0.11",
 ]
 
 [project.scripts]

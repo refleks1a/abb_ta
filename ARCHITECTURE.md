@@ -35,6 +35,16 @@ Preserve headings, paragraphs, lists, FAQ pairs, and table structure in the expo
 
 ABB's pages are rendered by Next.js from a headless CMS, and tariff tabs and FAQ answers exist only in the React Server Components payload. The scraper therefore reads the page entry's CMS `sections` and maps each component to an export block (headings, paragraphs, lists, label/value terms, tables, FAQ pairs), keeping the component and CMS ID for tracing. It falls back to visible text when no entry is found. Language versions differ in content, so every page and passage keeps its language.
 
+Some content is never in a page's payload: the browser loads it at runtime from Next.js server actions and the site's JSON gateway. This covers:
+- branch, department, ATM, payment-terminal and abroad-office lists;
+- cashback categories and Faydalı Club partners;
+- FaydaMax tiers and FAQ;
+- calculator rates, currency rates and awards.
+
+The scraper fetches these sources in each language and renders them where the page's placeholder component sits. Branches, ATMs and terminals are also exported as structured **service points** with coordinates, opening hours, metro stations and the site's own filter labels, so that "nearest" questions can be answered by distance. A census of components that yielded no text shows any runtime content still missing.
+
+Linked PDFs (tariffs, requisites, research) become pages of their own, with tables kept as rows and columns. The investor and regulatory archive (about 500 quarterly disclosures) is recorded but not extracted by default.
+
 - Split prose at heading and paragraph boundaries. The initial target is 350–500 tokens per passage, with about 50 tokens of overlap when splitting a long section.
 - Keep an FAQ question with its answer. Split long tariff tables by row groups, repeating the column headers, units, qualifiers, and applicable footnotes.
 - Embed the page title, product name when known, heading path, and passage text. Keep the source passage separately so **View source** can show the saved wording, page title, collection date, and live URL.
@@ -44,6 +54,7 @@ ABB's pages are rendered by Next.js from a headless CMS, and tariff tabs and FAQ
 | Snapshot and ingestion run | Dataset ID, checksum, status, parser and chunker versions, embedding model and dimensions |
 | Page | Page and dataset IDs, canonical URL, title, language, collection time, content hash, structured source blocks |
 | Passage | Passage and source IDs, block position, heading path, product ID when known, passage type, display text, embedding input, vector, lexical terms |
+| Service point | Point and dataset IDs, kind (branch, department, ATM, payment terminal, office abroad), language, name, address, coordinates, hours, phones, metro stations, features, source URL |
 | Conversation and message | Conversation and dataset IDs, original question, resolved query, answer, cited passage IDs, timestamps, interaction type, completion status, timings |
 
 ## Retrieval and generation
@@ -52,7 +63,11 @@ ABB's pages are rendered by Next.js from a headless CMS, and tariff tabs and FAQ
 2. **Select the retrieval plan.** A direct question triggers one search. A two-card comparison triggers parallel searches scoped to each card and the requested attributes. The card selectors and conversational comparisons use the same plan.
 3. **Run hybrid search.** Start with OpenAI `text-embedding-3-small` at 1,536 dimensions, exact cosine search in pgvector, and PostgreSQL full-text search with a GIN index. For the lexical baseline, use the `simple` configuration and weight product names and aliases above body text. Both search branches filter by snapshot.
 4. **Fuse and optionally rerank.** Start with 20 candidates per branch, merge with reciprocal rank fusion, and deduplicate by passage ID. Trial `BAAI/bge-reranker-v2-m3` on roughly 12 candidates and pass about four to six passages to generation. Preserve evidence for both cards in a comparison. Tune these counts through evaluation.
-5. **Generate and cite.** Assign source IDs to retrieved passages and validate cited IDs against that set. Evaluate separately whether each source supports the claim. Cite each comparison cell and show “Not found in the uploaded data” for unsupported attributes. Preserve distinctions such as domestic versus foreign ATM fees.
+5. **Answer location questions from service points.** Questions such as "nearest ATM to me" or "a branch open on Saturday in Xırdalan" are answered with a structured query, not a passage search:
+   - **The user's position:** the browser's geolocation, with consent, or a named area. Area names are matched against the places that appear in the bank's own addresses and metro stations, and the area's position is the centroid of the points there. Otherwise the app asks for a district, metro station or the user's location.
+   - **The query:** filter by kind and feature (cash-in, weekends, safe box), then rank by great-circle distance.
+   - **Privacy:** user text is not sent to an external geocoder.
+6. **Generate and cite.** Assign source IDs to retrieved passages and validate cited IDs against that set. Evaluate separately whether each source supports the claim. Cite each comparison cell and show “Not found in the uploaded data” for unsupported attributes. Preserve distinctions such as domestic versus foreign ATM fees.
 
 This combines conversational rewriting, adaptive decomposition for comparisons, and hybrid retrieval in a bounded Python workflow. Open-ended agent planning and graph retrieval are outside the initial design because the data source and supported retrieval paths are already known.
 
@@ -84,6 +99,8 @@ The deployment target is Google Cloud Run with Cloud SQL for PostgreSQL. Serve t
 | Decision still open | Evidence needed |
 |---|---|
 | Final crawl scope and browser storage handling | Inspect the site and real export, document coverage, and verify the upload and local-storage flow. |
+| Investor and regulatory archive | About 500 PDFs (about 373 MB) of quarterly disclosures since 2016. Weigh investor questions against export size and retrieval noise. |
+| Area names for location questions | Measure how many districts, settlements and metro stations the service-point addresses cover before adding a gazetteer. |
 | Chunk size, overlap, and candidate counts | Compare retrieval coverage and answer quality on labeled passages, especially tariff tables. |
 | Azerbaijani lexical analysis | Inspect missed matches for inflections, aliases, and spelling variants before changing analyzers. |
 | Reranker default and vector index type | Measure quality gains, first-answer latency, and deployed retrieval latency at the actual corpus size. |

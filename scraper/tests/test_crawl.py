@@ -48,7 +48,9 @@ async def test_every_discovered_url_gets_exactly_one_outcome() -> None:
             return httpx.Response(403, text="Forbidden, please contact the administrator.")
         return httpx.Response(200, content=CARD_HTML, headers={"content-type": "text/html"})
 
-    config = CrawlConfig(languages=frozenset({"az"}), delay_seconds=0, concurrency=2)
+    config = CrawlConfig(
+        languages=frozenset({"az"}), delay_seconds=0, concurrency=2, runtime=False, documents=None
+    )
     export, report = await crawl(config, transport=httpx.MockTransport(handler), progress=print)
 
     outcomes = {entry.url: (entry.outcome, entry.reason) for entry in report.urls}

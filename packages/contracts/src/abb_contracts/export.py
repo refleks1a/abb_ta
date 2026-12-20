@@ -7,6 +7,12 @@ abb-bank.az is rendered by Next.js from a headless CMS. Product tariff tabs and 
 exist only in the page's React Server Components payload, not in the rendered HTML, so the
 scraper maps the page entry's CMS `sections` components to these blocks and records each
 block's component and CMS id for tracing (DECISION_LOG.md, 2026-12-20).
+
+Some content never appears in a page's payload: the browser loads it at runtime (branch and
+ATM lists, cashback categories, calculator rates, currency rates). The scraper fetches those
+sources and renders them where the page shows them; branches, ATMs, and terminals are also
+exported as structured service points with coordinates, so the assistant can answer "nearest"
+questions by distance. Linked PDFs become pages of their own (`extraction: document`).
 """
 
 from datetime import date, datetime
@@ -17,7 +23,7 @@ from pydantic import Field
 
 from abb_contracts.base import Contract
 
-EXPORT_SCHEMA_VERSION: Final = 1
+EXPORT_SCHEMA_VERSION: Final = 2
 
 
 class SourceRef(Contract):
@@ -93,12 +99,12 @@ Block = Annotated[
 
 
 class LinkedDocument(Contract):
-    """A file the page links to (for example a tariff PDF). Extracted text is optional."""
+    """A file the page links to (a tariff PDF, a report). Its text, when extracted, is a
+    `Page` of its own with `extraction: document`, so one PDF linked from 30 pages is stored
+    once."""
 
     url: str
     title: str | None = None
-    media_type: str | None = None
-    text: str | None = None
 
 
 class Extraction(StrEnum):
@@ -106,6 +112,7 @@ class Extraction(StrEnum):
 
     CMS = "cms"
     HTML = "html"
+    DOCUMENT = "document"
 
 
 class Page(Contract):
@@ -120,6 +127,38 @@ class Page(Contract):
     published_on: date | None = None
     blocks: list[Block]
     linked_documents: list[LinkedDocument] = Field(default_factory=list)
+
+
+class ServicePointKind(StrEnum):
+    BRANCH = "branch"
+    DEPARTMENT = "department"
+    ATM = "atm"
+    PAYMENT_TERMINAL = "payment_terminal"
+    ABROAD_OFFICE = "abroad_office"
+
+
+class ServicePoint(Contract):
+    """A branch, department, ATM, payment terminal, or office abroad, as the site's map lists it.
+
+    Names, addresses, and hours are verbatim in the page language. `features` holds the
+    site's own filter labels ("Həftəsonu işləyən filiallar", "Cash-in"). Staff names are
+    left out on purpose.
+    """
+
+    id: str
+    kind: ServicePointKind
+    language: str
+    name: str
+    address: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    opening_hours: list[str] = Field(default_factory=list)
+    phones: list[str] = Field(default_factory=list)
+    emails: list[str] = Field(default_factory=list)
+    metro_stations: list[str] = Field(default_factory=list)
+    features: list[str] = Field(default_factory=list)
+    branch_code: int | None = None
+    source_url: str
 
 
 class UrlOutcome(StrEnum):
@@ -150,10 +189,19 @@ class CrawlSummary(Contract):
     seed_urls: list[str]
     outcomes: dict[UrlOutcome, int]
     reasons: dict[str, int]
+    empty_components: dict[str, int] = Field(default_factory=dict)
+    """CMS components that produced no text, by name: the census that exposes content the
+    browser loads at runtime. Each entry is either rendered from a runtime source or has
+    nothing to say (dividers, forms)."""
 
     @classmethod
     def of(
-        cls, started_at: datetime, finished_at: datetime, seeds: list[str], urls: list[UrlReport]
+        cls,
+        started_at: datetime,
+        finished_at: datetime,
+        seeds: list[str],
+        urls: list[UrlReport],
+        empty_components: dict[str, int] | None = None,
     ) -> "CrawlSummary":
         outcomes = dict.fromkeys(UrlOutcome, 0)
         reasons: dict[str, int] = {}
@@ -169,6 +217,9 @@ class CrawlSummary(Contract):
             seed_urls=seeds,
             outcomes=outcomes,
             reasons=ordered,
+            empty_components=dict(
+                sorted((empty_components or {}).items(), key=lambda item: -item[1])
+            ),
         )
 
 
@@ -181,9 +232,10 @@ class CrawlReport(Contract):
 
 
 class DatasetExport(Contract):
-    schema_version: Literal[1] = EXPORT_SCHEMA_VERSION
+    schema_version: Literal[2] = EXPORT_SCHEMA_VERSION
     source: str
     scraper_version: str
     generated_at: datetime
     pages: list[Page]
+    service_points: list[ServicePoint] = Field(default_factory=list)
     crawl: CrawlSummary

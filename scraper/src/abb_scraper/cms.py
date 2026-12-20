@@ -13,12 +13,18 @@ goes by the shape of the data rather than by name:
 - `title` / `description` / `content` / `body` / `subtitle` elsewhere become headings and
   rich text.
 
-Forms, buttons, app banners, media, and CMS bookkeeping fields are skipped.
+Forms, buttons, app banners, media, and CMS bookkeeping fields are skipped, except media
+that are documents (report PDFs attached as files), which are recorded as linked documents.
+
+Placeholders the browser fills at runtime are rendered by a `WidgetSource` (widgets.py).
+Every component that yields no text is counted in `empty_components`, the census that shows
+whether any runtime content is still missing.
 """
 
 import json
+from collections import Counter
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Protocol
 
 from abb_contracts.export import (
     Block,
@@ -31,7 +37,13 @@ from abb_contracts.export import (
     Term,
     TermsBlock,
 )
-from abb_scraper.text import LinkCollector, clean, markdown_text, rich_text_blocks
+from abb_scraper.text import (
+    DOCUMENT_EXTENSIONS,
+    LinkCollector,
+    clean,
+    markdown_text,
+    rich_text_blocks,
+)
 
 SKIPPED_COMPONENT_PREFIXES = ("forms.",)
 SKIPPED_COMPONENTS = frozenset(
@@ -54,6 +66,21 @@ MEDIA_MARKERS = frozenset({"mime", "formats", "default_desktop_img", "mobile_img
 
 def is_media(value: Any) -> bool:
     return isinstance(value, dict) and bool(MEDIA_MARKERS & value.keys())
+
+
+def is_document_media(value: Any) -> bool:
+    """A CMS file field holding a document rather than an image or video."""
+    if not is_media(value) or not isinstance(value.get("url"), str):
+        return False
+    ext = str(value.get("ext") or "").lower()
+    mime = str(value.get("mime") or "")
+    return ext in DOCUMENT_EXTENSIONS or mime == "application/pdf"
+
+
+class WidgetSource(Protocol):
+    def render(self, component: str, level: int) -> list[Block] | dict[str, Any] | None:
+        """Blocks for a runtime-filled component, CMS-shaped data to walk, or None."""
+        ...
 
 
 def heading_of(node: dict[str, Any]) -> str | None:
@@ -99,12 +126,15 @@ def _is_card(item: dict[str, Any]) -> bool:
 
 
 class CmsExtractor:
-    def __init__(self, links: LinkCollector) -> None:
+    def __init__(self, links: LinkCollector, widgets: WidgetSource | None = None) -> None:
         self.links = links
+        self.widgets = widgets
         self.blocks: list[Block] = []
+        self.empty_components: Counter[str] = Counter()
         self._owners: list[dict[str, Any]] = []
         self._seen_text: set[str] = set()
         self._last_heading: str | None = None
+        self._text_events = 0  # text produced, counted before deduplication
 
     def extract(self, entry: dict[str, Any]) -> list[Block]:
         title = heading_of(entry)
@@ -135,24 +165,70 @@ class CmsExtractor:
 
     # -- structure -------------------------------------------------------------------
 
-    def _component(self, node: dict[str, Any], level: int) -> None:
+    def _component(self, node: dict[str, Any], level: int, census: bool = True) -> None:
         name = str(node.get("__component", ""))
         if name.startswith(SKIPPED_COMPONENT_PREFIXES) or name in SKIPPED_COMPONENTS:
             return
         self._owners.append(node)
+        events, documents = self._text_events, len(self.links.documents)
+        widget = False
         try:
             title = heading_of(node)
             if title:
                 self._heading(level, title)
-            self._fields(node, level + 1 if title else level)
+            inner = level + 1 if title else level
+            rendered = self.widgets.render(name, inner) if self.widgets else None
+            if isinstance(rendered, list):
+                widget = True
+                for block in rendered:
+                    if isinstance(block, HeadingBlock):
+                        self._heading(block.level, block.text)  # deduplicates repeats
+                    else:
+                        self._append(
+                            block
+                            if block.source
+                            else block.model_copy(update={"source": self._source()})
+                        )
+            elif isinstance(rendered, dict):  # CMS-shaped runtime data (a landing page)
+                widget = True
+                self._runtime_entry(name, rendered, inner)
+            self._fields(node, inner)
         finally:
             self._owners.pop()
+        # Text that was deduplicated still counts: the component is not empty, its content
+        # repeats another one's. So do documents recorded from file fields.
+        produced = self._text_events > events or len(self.links.documents) > documents
+        if census and not widget and not produced:
+            self.empty_components[name] += 1
+
+    def _runtime_entry(self, name: str, entry: dict[str, Any], level: int) -> None:
+        """Walk runtime data shaped like a CMS entry: each section keeps its own heading."""
+        for key, value in entry.items():
+            if key in IGNORED_KEYS:
+                continue
+            if isinstance(value, dict) and not is_media(value):
+                self._component({**value, "__component": f"{name}#{key}"}, level, census=False)
+            else:
+                self._value(key, value, level)
 
     def _fields(self, node: dict[str, Any], level: int) -> None:
         for key, value in node.items():
             if key in IGNORED_KEYS:
                 continue
+            if is_document_media(value):
+                self._document(value, heading_of(node))
+                continue
             self._value(key, value, level)
+
+    def _document(self, media: dict[str, Any], title: str | None) -> None:
+        """Record a document attached as a CMS file. Card titles such as "2026-cı il, III rüb
+        üzrə" name only the period, so the nearest heading (the tab: "Maliyyə vəziyyəti") is
+        prefixed."""
+        name = title or clean(str(media.get("name") or "")) or None
+        context = self._last_heading
+        if name and context and context not in name:
+            name = f"{context}: {name}"
+        self.links.add(str(media["url"]), name)
 
     def _value(self, key: str, value: Any, level: int) -> None:
         if isinstance(value, str):
@@ -177,6 +253,9 @@ class CmsExtractor:
             self._collection(key, value, level)
 
     def _collection(self, key: str, items: list[Any], level: int) -> None:
+        for item in items:
+            if is_document_media(item):
+                self._document(item, None)
         dicts = [item for item in items if isinstance(item, dict) and not is_media(item)]
         if not dicts:
             return
@@ -257,6 +336,9 @@ class CmsExtractor:
         lines = []
         for item in items:
             title = clean(item["title"])
+            for value in item.values():
+                if is_document_media(value):  # report cards: {title, document}
+                    self._document(value, title or None)
             details = [
                 blocks_to_text(rich_text_blocks(item[k], self.links))
                 for k in ("subtitle", "description", "content", "body")
@@ -277,6 +359,7 @@ class CmsExtractor:
             self._append(TableBlock(rows=cells, header_rows=1, source=self._source()))
 
     def _append(self, block: Block) -> None:
+        self._text_events += 1
         if isinstance(block, (ParagraphBlock, ListBlock, FaqBlock, TermsBlock)):
             key = json.dumps(
                 block.model_dump(exclude={"source"}), ensure_ascii=False, sort_keys=True

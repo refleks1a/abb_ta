@@ -36,7 +36,7 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "ASYNC", "RUF", "PT"]
 # Azerbaijani text uses the dotless ı legitimately (sample questions, eval cases, tests).
-allowed-confusables = ["ı"]
+allowed-confusables = ["ı", "–"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["abb_contracts", "abb_api", "abb_rag", "abb_scraper"]

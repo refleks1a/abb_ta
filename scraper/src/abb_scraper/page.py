@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date, datetime
 from urllib.parse import urlparse
@@ -11,7 +12,9 @@ from bs4 import BeautifulSoup
 from abb_contracts.export import Block, Extraction, HeadingBlock, Page
 from abb_scraper.cms import CmsExtractor, breadcrumb, heading_of
 from abb_scraper.flight import extract_flight, find_page_entry, parse_rows
+from abb_scraper.runtime import RuntimeData
 from abb_scraper.text import LinkCollector, clean, html_blocks
+from abb_scraper.widgets import Widgets
 
 LANGUAGE_PREFIXES = ("en", "ru")
 DEFAULT_LANGUAGE = "az"
@@ -38,7 +41,15 @@ def content_hash(blocks: list[Block]) -> str:
     return "sha256:" + hashlib.sha256(payload.encode()).hexdigest()
 
 
-def parse_page(url: str, html: str, collected_at: datetime) -> Page | ParseFailure:
+def parse_page(
+    url: str,
+    html: str,
+    collected_at: datetime,
+    runtime: RuntimeData | None = None,
+    empty_components: Counter[str] | None = None,
+) -> Page | ParseFailure:
+    """Build a page from its HTML. Runtime data fills widget placeholders when given;
+    components that yield no text are added to `empty_components` when given."""
     soup = BeautifulSoup(html, "lxml")
     canonical_tag = soup.find("link", rel="canonical")
     canonical = str(canonical_tag["href"]) if canonical_tag and canonical_tag.get("href") else url
@@ -52,7 +63,11 @@ def parse_page(url: str, html: str, collected_at: datetime) -> Page | ParseFailu
     extraction = Extraction.CMS
 
     if entry is not None:
-        blocks = CmsExtractor(links).extract(entry)
+        widgets = Widgets(runtime, language_of(url), links) if runtime is not None else None
+        extractor = CmsExtractor(links, widgets)
+        blocks = extractor.extract(entry)
+        if empty_components is not None:
+            empty_components.update(extractor.empty_components)
         if not any(not isinstance(block, HeadingBlock) for block in blocks):
             # The CMS page exists but holds nothing beyond its title (menu placeholders,
             # or lists such as branches that the browser loads at runtime).

@@ -1,0 +1,83 @@
+"""Linked PDFs: tables keep rows and columns, language comes from the text, scope is explicit."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+
+from abb_contracts.export import Extraction, LinkedDocument, Page, ParagraphBlock, TableBlock
+from abb_scraper.documents import (
+    DocumentConfig,
+    LinkedFrom,
+    detect_language,
+    linked_documents,
+    parse_pdf,
+    scope_reason,
+    table_block,
+)
+
+PDF = (Path(__file__).parent / "fixtures" / "travel-card-tariffs-en.pdf").read_bytes()
+URL = "https://cdn.abb-bank.az/Travel_Card_tariffs_EN_17_06_2026_322ffc7f46.pdf"
+NOW = datetime(2026, 12, 20, tzinfo=UTC)
+
+
+def test_tariff_pdf_tables_keep_their_header_and_values() -> None:
+    page = parse_pdf(URL, PDF, LinkedFrom(["p"], ["en"], ["View all tariffs"]), NOW)
+    assert isinstance(page, Page)
+    assert page.extraction is Extraction.DOCUMENT
+    assert page.language == "en"
+    assert page.title == "Travel Card tariffs EN 17 06 2026"  # "View all tariffs" names a link
+    tables = [b for b in page.blocks if isinstance(b, TableBlock)]
+    basics = tables[0]
+    assert basics.header_rows == 1
+    header, values = basics.rows[0], basics.rows[1]
+    assert dict(zip(header, values, strict=True))["Card price"] == "200 AZN"
+    assert any(isinstance(b, ParagraphBlock) and "Basic Information" in b.text
+               for b in page.blocks)  # fmt: skip
+
+
+def test_section_rows_become_the_caption_and_merged_cells_stay_empty() -> None:
+    block = table_block(
+        [
+            ["1.1", "VISA ödəniş sistemi üzrə", None, None],
+            [None, "Müddət", "VISA Classic", "VISA Gold"],
+            ["1.1.1", "1 illik", "10", "30"],
+            ["1.1.2", "2 illik", "15", None],
+        ]
+    )
+    assert block is not None
+    assert block.caption == "1.1 VISA ödəniş sistemi üzrə"
+    assert block.header_rows == 1
+    assert block.rows[0] == ["", "Müddət", "VISA Classic", "VISA Gold"]
+    assert block.rows[2] == ["1.1.2", "2 illik", "15", ""]
+
+
+def test_language_comes_from_the_text_not_the_linking_page() -> None:
+    assert detect_language("ABB ASC-də ödəniş kartları üzrə TARİF CƏDVƏLİ", ["ru"]) == "az"
+    assert detect_language("Тарифы по картам ABB", ["az"]) == "ru"
+    assert detect_language("General Card Tariffs", ["az"]) == "en"
+
+
+def test_scope_skips_non_pdfs_and_the_report_archive_unless_asked() -> None:
+    archive = LinkedFrom(["https://abb-bank.az/haqqimizda/hesabatlar"], ["az"], [])
+    product = LinkedFrom(["https://abb-bank.az/ferdi/kartlar"], ["az"], [])
+    default, everything = DocumentConfig(), DocumentConfig(include_archive=True)
+    assert scope_reason("https://cdn.abb-bank.az/q.pdf", archive, default) == (
+        "investor and regulatory archive (outside default scope)"
+    )
+    assert scope_reason("https://cdn.abb-bank.az/q.pdf", archive, everything) is None
+    assert scope_reason("https://cdn.abb-bank.az/q.pdf", product, default) is None
+    assert scope_reason("https://cdn.abb-bank.az/winners.xlsx", product, default) == "not a PDF"
+
+
+def test_a_document_linked_from_many_pages_is_listed_once() -> None:
+    def page(url: str, language: str) -> Page:
+        return Page(
+            url=url, canonical_url=url, title="t", language=language, collected_at=NOW,
+            content_hash="sha256:0", extraction=Extraction.CMS, blocks=[],
+            linked_documents=[LinkedDocument(url=URL, title="Tariffs")],
+        )  # fmt: skip
+
+    found = linked_documents(
+        [page("https://abb-bank.az/a", "az"), page("https://abb-bank.az/en/a", "en")]
+    )
+    assert list(found) == [URL]
+    assert found[URL].languages == ["az", "en"]

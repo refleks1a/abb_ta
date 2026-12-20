@@ -6,11 +6,15 @@ failed (with the HTTP status or error). Coverage claims come from this report.
 The site answers plain HTTP clients with 403 but serves browsers normally, so requests carry
 browser-like headers; concurrency and per-request delay are kept low and `robots.txt`
 rules are honoured (DECISION_LOG.md, 2026-12-20).
+
+Order: runtime sources first (so pages can render the widgets they fill), then the pages,
+then the documents those pages link, then service points from the runtime data.
 """
 
 import asyncio
 import re
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -27,7 +31,10 @@ from abb_contracts.export import (
     UrlReport,
 )
 from abb_scraper import __version__
+from abb_scraper.documents import DocumentConfig, extract_documents
 from abb_scraper.page import ParseFailure, language_of, parse_page
+from abb_scraper.runtime import RuntimeData, fetch_runtime
+from abb_scraper.service_points import service_points
 
 BROWSER_HEADERS = {
     "User-Agent": (
@@ -54,6 +61,8 @@ class CrawlConfig:
     limit: int | None = None
     include: tuple[str, ...] = ()
     out_of_scope: tuple[tuple[str, str], ...] = OUT_OF_SCOPE
+    runtime: bool = True
+    documents: DocumentConfig | None = field(default_factory=DocumentConfig)
 
 
 class RobotsRules:
@@ -86,6 +95,8 @@ class RobotsRules:
 class _State:
     reports: dict[str, UrlReport] = field(default_factory=dict)
     pages: dict[str, Page] = field(default_factory=dict)
+    runtime: RuntimeData = field(default_factory=RuntimeData)
+    empty_components: Counter[str] = field(default_factory=Counter)
     done: int = 0
 
 
@@ -136,6 +147,12 @@ async def crawl(
             seeds = discovered
 
         state = _State()
+        languages: list[str] = [lang for lang in ("az", "en", "ru") if lang in config.languages]
+        if config.runtime:
+            state.runtime, runtime_reports = await fetch_runtime(
+                client, config.base_url, config.languages, config.delay_seconds, log
+            )
+            state.reports.update((report.url, report) for report in runtime_reports)
         queue: asyncio.Queue[str] = asyncio.Queue()
         for url in discovered:
             reason = classify(url, config, robots)
@@ -149,7 +166,8 @@ async def crawl(
                 state.reports[url] = UrlReport(url=url, outcome=UrlOutcome.SKIPPED, reason=reason)
 
         total = queue.qsize()
-        log(f"{len(discovered)} URLs discovered, {total} to fetch, {len(state.reports)} skipped")
+        skipped = sum(1 for url in discovered if url in state.reports)
+        log(f"{len(discovered)} URLs discovered, {total} to fetch, {skipped} skipped")
         workers = [
             asyncio.create_task(_worker(client, queue, state, config, total, log))
             for _ in range(max(1, config.concurrency))
@@ -159,15 +177,23 @@ async def crawl(
             worker.cancel()
         await asyncio.gather(*workers, return_exceptions=True)
 
+        if config.documents is not None:
+            documents, document_reports = await extract_documents(
+                client, list(state.pages.values()), config.documents, log
+            )
+            state.pages.update((document.url, document) for document in documents)
+            state.reports.update((report.url, report) for report in document_reports)
+
     _drop_duplicates(state)
     finished = datetime.now(UTC)
     entries = [state.reports[url] for url in sorted(state.reports)]
-    summary = CrawlSummary.of(started, finished, seeds, entries)
+    summary = CrawlSummary.of(started, finished, seeds, entries, dict(state.empty_components))
     export = DatasetExport(
         source=config.base_url,
         scraper_version=__version__,
         generated_at=finished,
         pages=[state.pages[url] for url in sorted(state.pages)],
+        service_points=service_points(state.runtime, config.base_url, languages),
         crawl=summary,
     )
     return export, CrawlReport(summary=summary, urls=entries)
@@ -216,7 +242,12 @@ async def _process(
     if "html" not in response.headers.get("content-type", ""):
         return UrlReport(url=url, outcome=UrlOutcome.SKIPPED, http_status=200, reason="not HTML")
     final_url = str(response.url)
-    result = await asyncio.to_thread(parse_page, final_url, response.text, datetime.now(UTC))
+    census: Counter[str] = Counter()
+    runtime = state.runtime if config.runtime else None
+    result = await asyncio.to_thread(
+        parse_page, final_url, response.text, datetime.now(UTC), runtime, census
+    )
+    state.empty_components.update(census)  # merged here, on the event loop, not in threads
     if isinstance(result, ParseFailure):
         return UrlReport(url=url, outcome=UrlOutcome.SKIPPED, http_status=200, reason=result.reason)
     state.pages[url] = result

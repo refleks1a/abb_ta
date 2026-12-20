@@ -7,8 +7,9 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from abb_contracts.export import DatasetExport, UrlOutcome
+from abb_contracts.export import DatasetExport, Extraction, UrlOutcome
 from abb_scraper.crawl import CrawlConfig, crawl
+from abb_scraper.documents import DocumentConfig
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -20,6 +21,21 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--url", action="append", default=[], help="crawl these URLs, not sitemap")
     parser.add_argument("--concurrency", type=int, default=3)
     parser.add_argument("--delay", type=float, default=0.5, help="seconds each worker waits")
+    parser.add_argument(
+        "--no-runtime", action="store_true", help="skip runtime sources (branches, rates, ...)"
+    )
+    parser.add_argument("--no-documents", action="store_true", help="skip linked documents")
+    parser.add_argument(
+        "--include-archive",
+        action="store_true",
+        help="also extract the investor and regulatory report archive (~500 PDFs)",
+    )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=Path("data/cache/documents"),
+        help="where downloaded documents are kept between runs",
+    )
     args = parser.parse_args(argv)
 
     config = CrawlConfig(
@@ -28,6 +44,14 @@ def main(argv: list[str] | None = None) -> None:
         delay_seconds=args.delay,
         limit=args.limit,
         include=tuple(args.include),
+        runtime=not args.no_runtime,
+        documents=None
+        if args.no_documents
+        else DocumentConfig(
+            include_archive=args.include_archive,
+            cache_dir=args.cache_dir,
+            delay_seconds=args.delay,
+        ),
     )
     export, report = asyncio.run(crawl(config, urls=args.url or None))
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -43,6 +67,8 @@ def print_summary(export: DatasetExport, path: Path, payload: str) -> None:
     summary = export.crawl
     by_extraction = Counter(page.extraction.value for page in export.pages)
     by_language = Counter(page.language for page in export.pages)
+    by_kind = Counter(f"{point.kind.value}/{point.language}" for point in export.service_points)
+    documents = [page for page in export.pages if page.extraction is Extraction.DOCUMENT]
     raw = len(payload.encode())
     compressed = len(gzip.compress(payload.encode()))
     lines = [
@@ -52,6 +78,10 @@ def print_summary(export: DatasetExport, path: Path, payload: str) -> None:
             f"{outcome.value} {summary.outcomes.get(outcome, 0)}" for outcome in UrlOutcome
         ),
         f"  pages by extraction: {dict(by_extraction)}; by language: {dict(by_language)}",
+        f"  documents extracted: {len(documents)} ({sum(len(p.blocks) for p in documents)} blocks)",
+        f"  service points: {len(export.service_points)} {dict(sorted(by_kind.items()))}",
+        "  components without text: "
+        + ", ".join(f"{name} x{n}" for name, n in list(summary.empty_components.items())[:15]),
         f"  size: {raw / 1_048_576:.1f} MiB JSON, {compressed / 1_048_576:.1f} MiB gzip; "
         f"browser localStorage holds about 5 M characters (~{len(payload) / 1e6:.1f} M here)",
         "  not extracted: " + "; ".join(f"{reason} x{n}" for reason, n in summary.reasons.items()),

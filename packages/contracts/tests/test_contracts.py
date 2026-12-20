@@ -10,6 +10,8 @@ from abb_contracts.export import (
     Extraction,
     FaqBlock,
     Page,
+    ServicePoint,
+    ServicePointKind,
     SourceRef,
     TableBlock,
     Term,
@@ -45,6 +47,19 @@ def _export() -> DatasetExport:
         scraper_version="0.1.0",
         generated_at=NOW,
         pages=[page],
+        service_points=[
+            ServicePoint(
+                id="atm:363",
+                kind=ServicePointKind.ATM,
+                language="az",
+                name="ATM CNV XIRDALAN RESPUBLIKA DYP",
+                address="Abşeron r., Xırdalan ş., Sahə 1287 ev 4 (Respublika DYP)",
+                latitude=40.4467429,
+                longitude=49.7746598,
+                features=["Cash-in", "24/7"],
+                source_url="https://abb-bank.az/atm",
+            )
+        ],
         crawl=_report().summary,
     )
 
@@ -120,3 +135,18 @@ def test_terms_keep_multi_condition_values_and_their_cms_source() -> None:
     assert isinstance(parsed.blocks[0], TermsBlock)
     assert parsed.blocks[0].items[0].value == value
     assert parsed.blocks[0].source == SourceRef(component="tabs.terms-grid", cms_id=1609)
+
+
+def test_service_points_keep_coordinates_and_reject_unknown_kinds() -> None:
+    export = _export()
+    restored = DatasetExport.model_validate_json(export.model_dump_json())
+    assert restored.schema_version == 2
+    point = restored.service_points[0]
+    assert (point.latitude, point.longitude) == (40.4467429, 49.7746598)
+    with pytest.raises(ValidationError):
+        ServicePoint.model_validate({**point.model_dump(), "kind": "kiosk"})
+
+
+def test_crawl_summary_orders_empty_components_by_count() -> None:
+    summary = CrawlSummary.of(NOW, NOW, [], [], {"a.one": 1, "b.three": 3})
+    assert list(summary.empty_components) == ["b.three", "a.one"]
