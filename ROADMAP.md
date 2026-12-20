@@ -18,7 +18,12 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
 - Implement upload, local persistence, processing status, structure-aware chunking, and batched embeddings. Store source passages and vectors together. Publish a snapshot after indexing succeeds.
 - Freeze an export for evaluation and record its checksum. Use exact cosine search as the first retrieval baseline.
 
-- [ ] **Acceptance check.** Reload the browser and recover the uploaded dataset. Retrieve a labeled passage from the ready snapshot by question. Record actual coverage, export size, passage count, and any unresolved storage limitation.
+- [x] **Acceptance check.** Reload the browser and recover the uploaded dataset. Retrieve a labeled passage from the ready snapshot by question. Record actual coverage, export size, passage count, and any unresolved storage limitation.
+  - **Passed 2026-12-20 in Chrome.** The dataset was recovered after a reload with its checksum verified and indexed from the stored copy. "TamKart Classic kredit kartında komissiya nə qədərdir?" returns the labeled tariff row at rank 1.
+  - **Coverage:** 3,558 pages, 138 documents and 3,894 service points.
+  - **Size:** the export is 19.1 MiB; the browser copy is 2.35 M of 5.23 M characters.
+  - **Passages:** 19,809.
+  - **Storage limitation:** the quota was measured in Chrome only.
 
 ## Day 3 — Deliver the first end-to-end demo
 

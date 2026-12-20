@@ -2,6 +2,46 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-20 — Day 2 passed; the export is uploaded, stored in the browser, indexed and searchable
+
+- **Resume here.** Start Day 3: chat end to end.
+  1. Choose the generation model and record it. The account lists gpt-4.1, gpt-4o, gpt-5.x and gpt-6.x.
+  2. Add `POST /v1/answer` in the RAG service. It retrieves from the conversation's pinned snapshot, streams the answer and validates the cited passage IDs. Then add the API's conversation and message tables and its streaming proxy.
+  3. Start from the ready snapshot `5533c18f…` that is already in the local database; no new upload is needed. `scripts/check_retrieval.py` shows what retrieval returns for each labeled question.
+- **Work completed.**
+  - **Contracts:** snapshot progress and errors; search request, hit and response.
+  - **RAG service:**
+    - `chunking.py`: structure-aware passages, one per service point;
+    - `embeddings.py`: OpenAI embedder with token-per-minute pacing, and a hash embedder for tests;
+    - `ingestion.py`: decoding with size caps, checksum reuse, background indexing with vector reuse, publish on success;
+    - migration 0002: service points, embedding keys, constraint names;
+    - `POST /v1/snapshots`, `GET /v1/snapshots/{id}`, `POST /v1/search`.
+  - **API:** a gzip pass-through upload proxy; snapshot and search proxies that keep the RAG service's reasons.
+  - **Frontend:**
+    - `storage.ts`: gzip, 15-bit packing, checksum;
+    - `Dataset.tsx`: upload, recovery, progress, re-index, remove;
+    - `Search.tsx`.
+  - **Scripts:** `scripts/check_retrieval.py`.
+  - **Tests:** 79 in all, including the RAG service's integration tests for upload, reuse, failed-run recovery and search.
+- **Decisions.** See the [decision log](./DECISION_LOG.md), entries dated 2026-12-20: browser storage; structure-aware passages; embedding reuse and pacing; the frozen export and the dense baseline.
+- **Results.**
+  - **Chrome:**
+    - localStorage quota: 5.23 M characters;
+    - browser copy: 2.35 M characters, recovered after reload with its checksum verified;
+    - full index: 19,781 passages in 5 min 13 s, about $0.09;
+    - re-indexes after chunker changes: 23 s and 41 s, reusing almost every vector.
+  - **Final snapshot** (chunker version 3): 19,809 passages.
+  - **Retrieval check:** 3 of 4 seed cases rank their evidence first.
+  - **Checks:** `make check`, `make test`, `make frontend-check` and `make types` are clean.
+- **Failures and recovery.**
+  - **Rate limit:** the first index hit the 1 M tokens-per-minute limit at 6,605 passages and lost its vectors. Fixed with pacing and incremental writes; a test covers it.
+  - **Slow query:** a single-statement vector reuse ran for minutes on unanalyzed rows. It was cancelled; the run was marked failed, as designed, and reuse was rewritten to work in batches.
+  - **Oversized passages:** some table passages exceeded the size limit (long rows; PDF captions repeated in every group). Fixed in chunker versions 2 and 3.
+- **Open items.**
+  - **Cross-language retrieval:** the English question whose answer exists only in Azerbaijani is missed. Day 4, with hybrid search.
+  - **Storage quotas:** Firefox and Safari were not measured.
+  - **Old snapshots:** the local database holds 5 snapshots from testing (754 MB). They are kept, since pinned conversations will need old snapshots; cleanup is a Day 5 refresh concern.
+
 ## 2026-12-20 — Day 1 passed; scraper covers runtime data, PDFs, and branches and ATMs
 
 - **Resume here.** Start Day 2.

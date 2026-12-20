@@ -181,6 +181,62 @@ These entries record choices made before implementation. The checks in the last 
   - **Size:** 17.1 M characters (19.1 MiB), 4.2 MiB gzipped. Documents account for 4.4 M characters.
   - **Checksum:** SHA-256 `7bd85c339f86cb7a109b8496232bd373b42f212e9a6e2d1a2f6887d3c1f98ff1`.
 
+## 2026-12-20 — Browser storage: gzip, packed 15 bits per character, fits the export in localStorage
+
+- **Context and evidence** — The frozen export is 19.1 MiB (17.1 M characters). Measured in Chrome by binary search: the origin's localStorage quota is 5,234,375 characters. It is the same for ASCII and non-ASCII text, so the quota counts UTF-16 code units, not bytes.
+- **Decision or observation** —
+  - **Format** (`frontend/src/storage.ts`): gzip through `CompressionStream`, then 15 bits per UTF-16 code unit, offset by 0x1000 so no unit is a surrogate. Plain JSON is 3.3 times the quota. Base64 of the gzip would need 5.6 M characters, which does not fit.
+  - **Result:** 2.35 M characters stored (gzip 4.2 MiB), 45% of the quota. On reload the page rebuilds the file and checks its SHA-256 before using it.
+  - **Upload:** the same gzip bytes are sent with `Content-Encoding: gzip`, 4.2 MiB instead of 19.1 MiB. The RAG service caps the compressed size at 64 MiB and the decoded size at 256 MiB.
+  - **Quota failure:** a `QuotaExceededError` stops the upload, and the page says how many characters the dataset needs. The previous copy is removed before saving, so the two never share the quota.
+- **Practice to keep or change** — Measured in Chrome only. Firefox and Safari quotas were not measured. The export can grow about 2.2 times before it no longer fits.
+- **Follow-up** — Checked in the browser: upload, reload, recovery with a verified checksum, and indexing from the stored copy.
+
+## 2026-12-20 — Structure-aware passages, one per service point
+
+- **Context and evidence** — `services/rag/src/abb_rag/chunking.py`, applied to the frozen export.
+- **Decision or observation** —
+  - **Prose:** split at heading and paragraph boundaries. A passage holds up to 1,500 characters (about 500 tokens of Azerbaijani). A section under 450 characters absorbs its subsections. When a long section is split, the next passage repeats up to 150 characters of overlap.
+  - **FAQ:** a question stays with its answer.
+  - **Tables and terms:** split by row groups. Each group repeats the caption, header rows and footnotes, so "1 AZN" keeps its "domestic ATMs" qualifier.
+  - **Service points:** one passage per branch or ATM, with localized labels. Distance questions will use the structured rows (Day 4).
+  - **Embedding input:** page title, heading path, then the text. The saved passage text is kept separately for **View source**.
+  - **Result** (chunker version 3): 19,809 passages. That is 10,767 prose (average 854 characters), 3,894 service points (121), 2,849 table (505) and 2,299 FAQ (317). By language: az 8,541, en 6,253, ru 5,015.
+- **Practice to keep or change** —
+  - **Version 2:** a terms row longer than a passage was not split. One legal clause gave 3,404 characters.
+  - **Version 3:** some PDF tables have a 900-character caption and a 1,000-character "header" that is really a clause. Repeating them made 2,400-character passages. A context line over 300 characters is now kept whole once and repeated only in short form.
+  - **Overlap:** it comes on top of the limit, so prose reaches 1,647 characters.
+- **Follow-up** — Chunk size and overlap stay open until the Day 5 comparison on labeled cases.
+
+## 2026-12-20 — Embeddings: reuse by input hash, store as they arrive, pace to the token limit
+
+- **Context and evidence** — The first full indexing run failed after 6,605 of 19,781 passages with `RateLimitError`. The account's limit for `text-embedding-3-small` is 1,000,000 tokens per minute (5,000 requests). Four concurrent batches of 256 inputs went past it within 40 seconds. The SDK's retries gave up, and every vector from that run was lost with it.
+- **Decision or observation** —
+  - **Pacing** (`embeddings.py`):
+    - requests share a budget of 900,000 tokens per minute (`RAG_EMBEDDING_TOKENS_PER_MINUTE`), estimated at 3 characters per token and corrected by the usage the API reports;
+    - a 429 waits for `x-ratelimit-reset-tokens`;
+    - an exhausted quota (`insufficient_quota`) is reported as a billing problem.
+  - **Storing:** all passages are written first. Vectors are then written as each group of 1,024 inputs comes back, so a failed run keeps what it paid for.
+  - **Reuse:** `embedding_key` = SHA-256 of model, dimensions and input. Before embedding, a snapshot copies vectors from any earlier passage with the same key, failed runs included.
+  - **Results:**
+    - full index: 18,440 distinct inputs in 5 min 13 s, with no rate-limit wait;
+    - re-index after a chunker change: 72 and 94 new inputs, in 23 and 41 seconds;
+    - cost: about $0.09 per full index, estimated from 12.9 M characters of input; about $0.13 in all including the failed run.
+- **Practice to keep or change** —
+  - **Slow reuse query:** copying vectors with one `UPDATE … FROM (SELECT DISTINCT ON …)` ran for more than 2 minutes 40 seconds against the freshly inserted, unanalyzed rows, and was cancelled. Reuse now reads by key in batches of 1,000 and updates by key, using the key index.
+  - **Migration names:** Alembic's naming convention doubled the constraint names in 0001 (`ck_datasets_ck_datasets_status`). Migration 0002 renames them; explicit names are wrapped in `op.f()`.
+- **Follow-up** — A test covers a run that fails halfway: the retry embeds only what is missing.
+
+## 2026-12-20 — Freeze the export; dense cosine search is the baseline
+
+- **Context and evidence** — `data/exports/abb-2026-12-20.json`, SHA-256 `7bd85c33…` (full value in the report-pages entry). Indexed through the browser as snapshot `5533c18f-325d-4dcf-88a1-37e6a888bebd` (chunker version 3). `scripts/check_retrieval.py` asks each labeled question through `/api/search`.
+- **Decision or observation** —
+  - **Search:** exact cosine distance in pgvector, filtered by snapshot, with no index. The planned hybrid branch (`lexical` tsvector) is filled in but not queried yet.
+  - **Quotes:** all five evidence quotes in the seed cases are present in the frozen export.
+  - **Results:** 3 of 4 cases have their evidence at rank 1 (scores 0.62–0.75). The miss is `en-tamkart-classic-commission-language-gap`: an English question whose answer is only on the Azerbaijani page. All top 10 hits are English passages.
+- **Practice to keep or change** — Dense search alone does not cross languages here. A query is closer to same-language passages about the same card than to the other language's tariff row.
+- **Follow-up** — Day 4: hybrid retrieval, plus a cross-language step such as searching the page's other language versions. Measure it on this case and the new ones.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

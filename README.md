@@ -4,9 +4,9 @@ A web app that answers questions about ABB Bank using text scraped from its offi
 website. The chat answers only from the uploaded data and cites the saved source
 passages. Every question and answer is stored with timestamps and shown in charts.
 
-> **Status:** Day 1 complete; Day 2 under way. The services, database, contracts, CI and
-> scraper are in place, and a full crawl has run. Ingestion and chat follow the
-> [roadmap](./ROADMAP.md).
+> **Status:** Day 2 complete. A real export can be uploaded in the browser, kept in
+> local storage, indexed with OpenAI embeddings and searched. Chat follows on Day 3; see
+> the [roadmap](./ROADMAP.md).
 
 ## How it fits together
 
@@ -24,7 +24,7 @@ browser ──► api (FastAPI, serves the React build) ──HTTP/JSON──►
 | `packages/contracts/` | Pydantic models for every JSON payload that crosses a process boundary |
 | `frontend/` | React + TypeScript (Vite). API types are generated from the OpenAPI schema |
 | `db/init/` | One-time database setup: per-service roles and schemas, pgvector, test DB |
-| `eval/` | Labeled retrieval cases (from Day 4) |
+| `eval/` | Labeled retrieval cases and the frozen export's checksum |
 
 Each service connects with its own database role and owns one schema. Neither can read
 the other's tables, so all data passes over the JSON API. Design rationale:
@@ -32,13 +32,26 @@ the other's tables, so all data passes over the JSON API. Design rationale:
 
 ## Run it
 
-Requires Docker. Optional: copy `.env.example` to `.env` and set `OPENAI_API_KEY`.
+Requires Docker. Copy `.env.example` to `.env` and set `OPENAI_API_KEY`; without it the
+stack runs, but uploads are refused because nothing can be embedded.
 
 ```bash
 docker compose up -d --build --wait     # or: make up
-open http://127.0.0.1:8000              # status page: service checks and snapshots
+open http://127.0.0.1:8000              # upload, search, snapshots, service checks
 curl http://127.0.0.1:8000/readyz       # api → database, api → rag → database
 ```
+
+In the page, **Upload dataset** takes a scraper export (see below). The browser keeps a
+compressed copy in local storage and the server indexes it. A full index of the
+19 MiB export takes about 5 minutes and costs about $0.09 in embeddings. Uploading it again
+reuses the earlier vectors, so only new or changed passages are embedded.
+
+| Endpoint (api) | What it does |
+|---|---|
+| `POST /api/snapshots` | Upload an export (JSON, optionally `Content-Encoding: gzip`). 202 starts indexing; 200 means an identical snapshot already exists |
+| `GET /api/snapshots/{id}` | Status and progress: `indexing`, `ready` or `failed`, passages embedded, error |
+| `GET /api/snapshots` | All snapshots, newest first, and the default for new chats (the latest ready one) |
+| `POST /api/search` | Dense search over a ready snapshot: `{"query": "…", "limit": 10}` |
 
 The database is published on `127.0.0.1:5433` so it doesn't clash with a local
 Postgres on 5432. The RAG service has no host port. As on Cloud Run, only the API can
@@ -96,3 +109,5 @@ After you change an API response model, run `make types` to regenerate
 committed copies are out of date.
 
 To confirm OpenAI access: `uv run --env-file .env python scripts/check_openai.py`.
+To check retrieval on the labeled cases against the running stack:
+`uv run python scripts/check_retrieval.py`.

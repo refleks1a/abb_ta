@@ -24,7 +24,7 @@ The application API calls the RAG service over HTTP with JSON requests. Streamin
 
 ## Upload, refresh, and snapshot identity
 
-- **Upload dataset** saves the extracted file in browser local storage and submits it for indexing. Measure the size of a real export early, test lossless compression, and surface storage quota failures in the UI.
+- **Upload dataset** saves the extracted file in browser local storage and submits it for indexing. The file is gzipped and packed 15 bits per character: the 19.1 MiB export takes 2.35 M of Chrome's 5.2 M characters. On reload the page restores the file and verifies its checksum. The same gzip bytes are uploaded with `Content-Encoding: gzip`. A quota failure stops the upload with a message.
 - **Refresh from ABB** starts a background scrape and feeds its output into the same indexing pipeline. Return a job ID, show progress, and reuse the active job on repeat clicks. Reuse embeddings when their input and embedding configuration are identical.
 - **Publish on success.** Build a new snapshot before making it the default for new chats. A failed refresh leaves the last ready snapshot available.
 - **Pin each conversation to a snapshot.** The API resolves the dataset ID from the conversation and passes it to every retrieval branch. Show the collection date in the UI. A Friday refresh can change the answer in a new chat while a Monday chat still cites Monday’s saved passage.
@@ -45,9 +45,11 @@ The scraper fetches these sources in each language and renders them where the pa
 
 Linked PDFs (tariffs, requisites, research) become pages of their own, with tables kept as rows and columns. The report pages (reports, documents, investor relations, procurement reports) also keep periodic series: about 550 disclosures since 2016, plus every past version of the standard terms. From these, only the latest edition of each report type is extracted, along with every undated document such as tariffs, forms and policies. That covers the current quarter's statements and risk reports, the latest IFRS statements, the sustainability report and the current standard terms. Older editions are recorded and reported as skipped.
 
-- Split prose at heading and paragraph boundaries. The initial target is 350–500 tokens per passage, with about 50 tokens of overlap when splitting a long section.
-- Keep an FAQ question with its answer. Split long tariff tables by row groups, repeating the column headers, units, qualifiers, and applicable footnotes.
-- Embed the page title, product name when known, heading path, and passage text. Keep the source passage separately so **View source** can show the saved wording, page title, collection date, and live URL.
+- Split prose at heading and paragraph boundaries: up to 1,500 characters (about 500 tokens), with 150 characters of overlap when splitting a long section. A section under 450 characters absorbs its subsections.
+- Keep an FAQ question with its answer. Split long tariff tables and terms by row groups, repeating the caption, column headers and footnotes. A context line over 300 characters is kept whole once and repeated only in short form.
+- Make one passage per service point, so a branch or ATM can also be found by name or address.
+- Embed the page title, heading path and passage text. Keep the source passage separately so **View source** can show the saved wording, page title, collection date, and live URL.
+- Reuse a vector when its input, model and dimensions match an earlier passage (`embedding_key`). Write vectors as they arrive so a failed run keeps them, and pace requests to the account's tokens-per-minute limit.
 
 | Record | Fields needed for retrieval, reproducibility, or display |
 |---|---|
@@ -98,7 +100,6 @@ The deployment target is Google Cloud Run with Cloud SQL for PostgreSQL. Serve t
 
 | Decision still open | Evidence needed |
 |---|---|
-| Final crawl scope and browser storage handling | Inspect the site and real export, document coverage, and verify the upload and local-storage flow. |
 | Area names for location questions | Measure how many districts, settlements and metro stations the service-point addresses cover before adding a gazetteer. |
 | Chunk size, overlap, and candidate counts | Compare retrieval coverage and answer quality on labeled passages, especially tariff tables. |
 | Azerbaijani lexical analysis | Inspect missed matches for inflections, aliases, and spelling variants before changing analyzers. |
