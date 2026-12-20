@@ -31,7 +31,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - The census exposed dropped HTML tables, untitled fee records and documents nested in tabs. Fixed and re-crawled.
   - The landing-page renderer recursed into itself. Fixed before any crawl.
 - **Open items.**
-  - OCR for 18 scanned PDFs: not done. Skipping is recommended; awaiting the user's confirmation.
+  - The 18 scanned PDFs stay out: the user decided against OCR.
   - The localStorage strategy.
   - OpenAI access is unverified.
   - Mortgage construction partners exist only as logos.

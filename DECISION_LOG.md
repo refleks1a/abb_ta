@@ -138,7 +138,7 @@ These entries record choices made before implementation. The checks in the last 
   - **Broken links on the site:** 8 linked files no longer exist, including the Russian card-tariff PDF and the Bizkart tariffs.
   - **Footnote markers:** superscripts glue onto table values ("5005" is 500 with footnote 5).
 - **Follow-up** —
-  - OCR is not done for now. Skipping it is recommended, pending the user's confirmation. The archive scope was left to the user (see the archive entry below).
+  - The user decided to leave scanned PDFs out (no OCR). The archive scope was left to the user (see the archive entry below).
   - Superseded versions of the standard terms (2021–2023) are extracted next to the current one (17.09.2026). Retrieval should prefer the latest version.
 
 ## 2026-12-20 — Second full crawl: runtime data, documents, and service points included
