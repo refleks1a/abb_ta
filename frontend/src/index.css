@@ -61,3 +61,94 @@ h2 {
   flex: none;
   align-self: center;
 }
+
+code {
+  font-size: 0.9em;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.facts progress {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+button,
+.button {
+  font: inherit;
+  cursor: pointer;
+  padding: 0.4rem 0.9rem;
+  border-radius: 0.4rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: inherit;
+}
+
+button.quiet {
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.search {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.search input {
+  flex: 1;
+  font: inherit;
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.4rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: transparent;
+  color: inherit;
+}
+
+.hits {
+  padding-left: 1.25rem;
+}
+
+.hits li {
+  margin: 1rem 0;
+}
+
+.hit-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.hits pre {
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 0.92rem;
+  margin: 0.3rem 0 0;
+  padding: 0.5rem 0.7rem;
+  border-left: 3px solid color-mix(in srgb, currentColor 20%, transparent);
+}

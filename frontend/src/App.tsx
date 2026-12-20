@@ -5,6 +5,8 @@ import {
   type ReadinessReport,
   type SnapshotList,
 } from './api/client'
+import { Dataset } from './Dataset'
+import { Search } from './Search'
 
 type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
 
@@ -71,16 +73,25 @@ function Snapshots({ result }: { result: Load<SnapshotList> }) {
 export default function App() {
   const readiness = useLoad(fetchReadiness)
   const snapshots = useLoad(fetchSnapshots)
+  const [readyId, setReadyId] = useState<string | null>(null)
   return (
     <main>
       <h1>ABB Bank assistant</h1>
       <section>
-        <h2>Service status</h2>
-        <Readiness result={readiness} />
+        <h2>Dataset</h2>
+        <Dataset onReady={setReadyId} />
+      </section>
+      <section>
+        <h2>Search the snapshot</h2>
+        <Search datasetId={readyId} />
       </section>
       <section>
         <h2>Snapshots</h2>
         <Snapshots result={snapshots} />
+      </section>
+      <section>
+        <h2>Service status</h2>
+        <Readiness result={readiness} />
       </section>
     </main>
   )
