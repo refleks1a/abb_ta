@@ -1,6 +1,9 @@
 """The API forwards snapshot requests to the RAG service and validates the JSON contract."""
 
+import gzip
+import json
 from collections.abc import Callable
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -43,8 +46,10 @@ def snapshot_payload() -> dict[str, object]:
                 "published_at": "2026-12-20T10:06:00Z",
                 "page_count": 12,
                 "passage_count": 140,
+                "embedded_count": 140,
                 "embedding_model": "text-embedding-3-small",
                 "embedding_dimensions": 1536,
+                "error": None,
             }
         ],
         "default_dataset_id": dataset_id,
@@ -97,3 +102,72 @@ async def test_readiness_keeps_the_report_when_rag_answers_503() -> None:
     parsed = await client.readiness()
     assert not parsed.ready
     assert parsed.checks[0].detail == "down"
+
+
+async def test_upload_is_forwarded_as_gzip_and_keeps_rag_status(
+    make_api: Callable[[Handler], httpx.AsyncClient], snapshot_payload: dict[str, Any]
+) -> None:
+    snapshot = {**snapshot_payload["snapshots"][0], "status": "indexing", "published_at": None}
+    received: list[tuple[bytes, str | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        received.append((request.content, request.headers.get("content-encoding")))
+        return httpx.Response(202, json=snapshot)
+
+    payload = gzip.compress(b'{"pages": []}')
+    async with make_api(handler) as api:
+        response = await api.post(
+            "/api/snapshots", content=payload, headers={"Content-Encoding": "gzip"}
+        )
+
+    assert response.status_code == 202
+    assert response.json()["status"] == "indexing"
+    assert received == [(payload, "gzip")]  # forwarded byte for byte
+
+
+async def test_upload_refusal_keeps_the_rag_reason(
+    make_api: Callable[[Handler], httpx.AsyncClient],
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(422, json={"detail": "Not an ABB dataset export: pages: missing"})
+
+    async with make_api(handler) as api:
+        response = await api.post("/api/snapshots", content=b"{}")
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "Not an ABB dataset export: pages: missing"
+
+
+async def test_search_is_forwarded_and_validated(
+    make_api: Callable[[Handler], httpx.AsyncClient],
+) -> None:
+    dataset_id = str(uuid4())
+    hit = {
+        "passage_id": str(uuid4()),
+        "score": 0.81,
+        "passage_type": "table",
+        "heading_path": ["Tariflər"],
+        "text": "Komissiya: Kredit üzrə - 2,5%",
+        "page_url": "https://abb-bank.az/ferdi/kartlar/tamkart",
+        "page_title": "TamKart Classic",
+        "language": "az",
+        "collected_at": "2026-12-20T10:00:00Z",
+    }
+    sent: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        body = {
+            "dataset_id": dataset_id,
+            "query": "komissiya",
+            "embedding_model": "m",
+            "hits": [hit],
+        }
+        return httpx.Response(200, json=body)
+
+    async with make_api(handler) as api:
+        response = await api.post("/api/search", json={"query": "komissiya", "limit": 5})
+
+    assert response.status_code == 200
+    assert response.json()["hits"][0]["text"] == hit["text"]
+    assert sent == [{"query": "komissiya", "dataset_id": None, "limit": 5}]

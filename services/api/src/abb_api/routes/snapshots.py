@@ -1,15 +1,73 @@
-from fastapi import APIRouter, HTTPException, status
+"""Snapshots and search, owned by the RAG service. The API validates and forwards."""
 
-from abb_api.rag_client import RagClientDep, RagUnavailableError
-from abb_contracts.snapshots import SnapshotList
+from collections.abc import Awaitable
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+
+from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
+from abb_contracts.snapshots import SearchRequest, SearchResponse, SnapshotList, SnapshotSummary
 
 router = APIRouter(tags=["snapshots"])
+
+MAX_UPLOAD_BYTES = 64 * 1024 * 1024
+UPLOAD_BODY = {
+    "requestBody": {
+        "required": True,
+        "description": "A dataset export from `abb-scrape`. Send it gzip-compressed with "
+        "`Content-Encoding: gzip`; the browser keeps the same bytes in local storage.",
+        "content": {"application/json": {"schema": {"type": "object"}}},
+    }
+}
 
 
 @router.get("/snapshots")
 async def list_snapshots(rag: RagClientDep) -> SnapshotList:
     """Snapshots the browser can pin a new conversation to. Owned by the RAG service."""
+    return await _forward(rag.list_snapshots())
+
+
+@router.post(
+    "/snapshots",
+    status_code=status.HTTP_202_ACCEPTED,
+    openapi_extra=UPLOAD_BODY,
+    responses={200: {"description": "The same file was already indexed or is indexing"}},
+)
+async def upload_snapshot(
+    request: Request, response: Response, rag: RagClientDep
+) -> SnapshotSummary:
+    """Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready."""
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status.HTTP_413_CONTENT_TOO_LARGE,
+                f"Upload exceeds {MAX_UPLOAD_BYTES // 1048576} MiB.",
+            )
+    code, snapshot = await _forward(
+        rag.upload(bytes(body), request.headers.get("content-encoding"))
+    )
+    response.status_code = code
+    return snapshot
+
+
+@router.get("/snapshots/{dataset_id}")
+async def get_snapshot(dataset_id: UUID, rag: RagClientDep) -> SnapshotSummary:
+    """One snapshot, with indexing progress while it is being built."""
+    return await _forward(rag.get_snapshot(dataset_id))
+
+
+@router.post("/search")
+async def search(body: SearchRequest, rag: RagClientDep) -> SearchResponse:
+    """Dense passage search over a snapshot (the default one when none is given)."""
+    return await _forward(rag.search(body))
+
+
+async def _forward[T](call: Awaitable[T]) -> T:
     try:
-        return await rag.list_snapshots()
+        return await call
+    except RagRejectedError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
     except RagUnavailableError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The RAG service is unavailable.") from exc

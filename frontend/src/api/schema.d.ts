@@ -57,7 +57,51 @@ export interface paths {
          */
         get: operations["list_snapshots_api_snapshots_get"];
         put?: never;
+        /**
+         * Upload Snapshot
+         * @description Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready.
+         */
+        post: operations["upload_snapshot_api_snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/snapshots/{dataset_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Snapshot
+         * @description One snapshot, with indexing progress while it is being built.
+         */
+        get: operations["get_snapshot_api_snapshots__dataset_id__get"];
+        put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Search
+         * @description Dense passage search over a snapshot (the default one when none is given).
+         */
+        post: operations["search_api_search_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -86,6 +130,16 @@ export interface components {
             /** Detail */
             detail?: string | null;
         };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * PassageType
+         * @enum {string}
+         */
+        PassageType: "prose" | "faq" | "table" | "service_point";
         /**
          * ReadinessReport
          * @description Returned by `/readyz`. `ready` is true only when every check passed.
@@ -99,6 +153,64 @@ export interface components {
             ready: boolean;
             /** Checks */
             checks: components["schemas"]["DependencyCheck"][];
+        };
+        /** SearchHit */
+        SearchHit: {
+            /**
+             * Passage Id
+             * Format: uuid
+             */
+            passage_id: string;
+            /**
+             * Score
+             * @description Cosine similarity, higher is closer
+             */
+            score: number;
+            passage_type: components["schemas"]["PassageType"];
+            /** Heading Path */
+            heading_path: string[];
+            /** Text */
+            text: string;
+            /** Page Url */
+            page_url: string;
+            /** Page Title */
+            page_title: string;
+            /** Language */
+            language: string;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+        };
+        /**
+         * SearchRequest
+         * @description Dense retrieval over one snapshot; the default snapshot when `dataset_id` is absent.
+         */
+        SearchRequest: {
+            /** Query */
+            query: string;
+            /** Dataset Id */
+            dataset_id?: string | null;
+            /**
+             * Limit
+             * @default 10
+             */
+            limit: number;
+        };
+        /** SearchResponse */
+        SearchResponse: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Query */
+            query: string;
+            /** Embedding Model */
+            embedding_model: string;
+            /** Hits */
+            hits: components["schemas"]["SearchHit"][];
         };
         /**
          * SnapshotList
@@ -123,6 +235,9 @@ export interface components {
         /**
          * SnapshotSummary
          * @description One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.
+         *
+         *     While indexing, `embedded_count` of `passage_count` passages have vectors; `error` says
+         *     why a failed snapshot failed.
          */
         SnapshotSummary: {
             /**
@@ -147,10 +262,30 @@ export interface components {
             page_count: number;
             /** Passage Count */
             passage_count: number;
+            /**
+             * Embedded Count
+             * @default 0
+             */
+            embedded_count: number;
             /** Embedding Model */
             embedding_model: string;
             /** Embedding Dimensions */
             embedding_dimensions: number;
+            /** Error */
+            error?: string | null;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
     };
     responses: never;
@@ -219,6 +354,102 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SnapshotList"];
+                };
+            };
+        };
+    };
+    upload_snapshot_api_snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description A dataset export from `abb-scrape`. Send it gzip-compressed with `Content-Encoding: gzip`; the browser keeps the same bytes in local storage. */
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description The same file was already indexed or is indexing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotSummary"];
+                };
+            };
+        };
+    };
+    get_snapshot_api_snapshots__dataset_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_api_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
