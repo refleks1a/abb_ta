@@ -49,7 +49,7 @@ SKIPPED_COMPONENT_PREFIXES = ("forms.",)
 SKIPPED_COMPONENTS = frozenset(
     {"ui-sections.app-banner", "ui-sections.divider", "ui-sections.career-banner"}
 )
-RICH_TEXT_KEYS = frozenset({"description", "subtitle", "content", "body", "text"})
+RICH_TEXT_KEYS = frozenset({"description", "subtitle", "content", "body", "text", "note", "table"})
 HEADING_PARTS = ("heading_before", "heading_gradient", "heading_after")
 IGNORED_KEYS = frozenset(
     {
@@ -111,6 +111,25 @@ def _is_statistic(item: dict[str, Any]) -> bool:
         and isinstance(value, str)
         and not value.startswith("spacing-")
         and not any(isinstance(item.get(key), str) for key in RICH_TEXT_KEYS)
+    )
+
+
+def _record_fields(item: dict[str, Any]) -> list[str]:
+    """The visible string fields of an untitled record, in CMS schema order."""
+    return [
+        clean(value)
+        for key, value in item.items()
+        if key not in IGNORED_KEYS and isinstance(value, str) and clean(value)
+    ]
+
+
+def _is_record(item: dict[str, Any]) -> bool:
+    """An untitled record of short strings: `{country, amount}` fees, `{label, currency}`."""
+    return (
+        "title" not in item
+        and "__component" not in item
+        and len(_record_fields(item)) >= 2
+        and not any(isinstance(item.get(key), str) for key in RICH_TEXT_KEYS - {"note"})
     )
 
 
@@ -272,6 +291,8 @@ class CmsExtractor:
             self._append(TermsBlock(caption=None, items=terms, source=self._source()))
         elif all(_is_card(item) for item in dicts) and not any("__component" in i for i in dicts):
             self._cards(key, dicts)
+        elif all(_is_record(item) for item in dicts):
+            self._records(dicts)
         else:
             for item in dicts:
                 if "__component" in item:
@@ -332,13 +353,46 @@ class CmsExtractor:
                 )
             )
 
+    def _records(self, items: list[dict[str, Any]]) -> None:
+        """Untitled records become terms: the first field labels the rest ("Avropa ölkələri":
+        "6 EUR-dan başlayaraq"; "Azərbaycan manatı": "AZN")."""
+        terms = []
+        for item in items:
+            fields = _record_fields(item)
+            terms.append(
+                Term(label=fields[0], value="; ".join(fields[1:]), cms_id=_int(item.get("id")))
+            )
+        self._append(TermsBlock(caption=self._last_heading, items=terms, source=self._source()))
+
+    def _card_documents(self, value: Any, context: str | None, depth: int = 0) -> None:
+        """Documents anywhere inside a card: report tabs are cards holding `files.cards`."""
+        if depth > 6:
+            return
+        if isinstance(value, dict):
+            for item in value.values():
+                if is_document_media(item):
+                    title = heading_of(value)
+                    name = (
+                        f"{context}: {title}"
+                        if context and title and context != title
+                        else (title or context)
+                    )
+                    self.links.add(str(item["url"]), name)
+                else:
+                    self._card_documents(item, context, depth + 1)
+        elif isinstance(value, list):
+            for item in value:
+                self._card_documents(item, context, depth + 1)
+
     def _cards(self, key: str, items: list[dict[str, Any]]) -> None:
         lines = []
         for item in items:
             title = clean(item["title"])
-            for value in item.values():
+            for field, value in item.items():
                 if is_document_media(value):  # report cards: {title, document}
                     self._document(value, title or None)
+                elif field not in IGNORED_KEYS and isinstance(value, (dict, list)):
+                    self._card_documents(value, title or self._last_heading)
             details = [
                 blocks_to_text(rich_text_blocks(item[k], self.links))
                 for k in ("subtitle", "description", "content", "body")

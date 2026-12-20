@@ -20,7 +20,7 @@ NOW = datetime(2026, 12, 20, tzinfo=UTC)
 
 
 def test_tariff_pdf_tables_keep_their_header_and_values() -> None:
-    page = parse_pdf(URL, PDF, LinkedFrom(["p"], ["en"], ["View all tariffs"]), NOW)
+    page = parse_pdf(URL, PDF, LinkedFrom(["p"], ["en"], [("en", "View all tariffs")]), NOW)
     assert isinstance(page, Page)
     assert page.extraction is Extraction.DOCUMENT
     assert page.language == "en"

@@ -97,6 +97,7 @@ class _State:
     pages: dict[str, Page] = field(default_factory=dict)
     runtime: RuntimeData = field(default_factory=RuntimeData)
     empty_components: Counter[str] = field(default_factory=Counter)
+    empty_pages: dict[str, list[str]] = field(default_factory=dict)
     done: int = 0
 
 
@@ -196,7 +197,9 @@ async def crawl(
         service_points=service_points(state.runtime, config.base_url, languages),
         crawl=summary,
     )
-    return export, CrawlReport(summary=summary, urls=entries)
+    return export, CrawlReport(
+        summary=summary, urls=entries, empty_component_pages=dict(sorted(state.empty_pages.items()))
+    )
 
 
 async def _worker(
@@ -248,6 +251,10 @@ async def _process(
         parse_page, final_url, response.text, datetime.now(UTC), runtime, census
     )
     state.empty_components.update(census)  # merged here, on the event loop, not in threads
+    for name in census:
+        examples = state.empty_pages.setdefault(name, [])
+        if len(examples) < 5:
+            examples.append(url)
     if isinstance(result, ParseFailure):
         return UrlReport(url=url, outcome=UrlOutcome.SKIPPED, http_status=200, reason=result.reason)
     state.pages[url] = result

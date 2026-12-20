@@ -226,6 +226,8 @@ class CrawlSummary(Contract):
 class CrawlReport(Contract):
     summary: CrawlSummary
     urls: list[UrlReport]
+    empty_component_pages: dict[str, list[str]] = Field(default_factory=dict)
+    """Up to five pages per empty component, to find where its content went."""
 
     def count(self, outcome: UrlOutcome) -> int:
         return sum(1 for entry in self.urls if entry.outcome is outcome)

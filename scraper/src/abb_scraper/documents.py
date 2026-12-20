@@ -59,7 +59,8 @@ class LinkedFrom:
 
     pages: list[str] = field(default_factory=list)
     languages: list[str] = field(default_factory=list)
-    titles: list[str] = field(default_factory=list)
+    titles: list[tuple[str, str]] = field(default_factory=list)
+    """(language of the linking page, link title)."""
 
 
 def linked_documents(pages: list[Page]) -> dict[str, LinkedFrom]:
@@ -70,7 +71,7 @@ def linked_documents(pages: list[Page]) -> dict[str, LinkedFrom]:
             entry.pages.append(page.url)
             entry.languages.append(page.language)
             if document.title:
-                entry.titles.append(document.title)
+                entry.titles.append((page.language, document.title))
     return found
 
 
@@ -137,13 +138,14 @@ def parse_pdf(
     text = " ".join(_block_text(block) for block in blocks)
     if len(text) < 40 * max(page_count, 1) and not any(isinstance(b, TableBlock) for b in blocks):
         return ParseFailure("no text layer (scanned PDF)")
-    title = _title(url, linked)
+    language = detect_language(text, linked.languages)
+    title = _title(url, linked, language)
     blocks.insert(0, HeadingBlock(level=1, text=title))
     return Page(
         url=url,
         canonical_url=url,
         title=title,
-        language=detect_language(text, linked.languages),
+        language=language,
         collected_at=collected_at,
         content_hash=content_hash(blocks),
         extraction=Extraction.DOCUMENT,
@@ -257,13 +259,15 @@ _CALL_TO_ACTION = (
 )  # fmt: skip
 
 
-def _title(url: str, linked: LinkedFrom) -> str:
-    """The first descriptive link text ("Bütün kart tarifləri (PDF)"), else the file name.
+def _title(url: str, linked: LinkedFrom, language: str) -> str:
+    """The first descriptive link text ("Bütün kart tarifləri (PDF)"), preferring links on
+    pages in the document's language, else the file name.
 
     Link texts such as "View all tariffs" or "buradan" name the action, not the document,
     and PDF metadata titles are unreliable ("PowerPoint Presentation").
     """
-    for title in linked.titles:
+    ordered = sorted(linked.titles, key=lambda pair: pair[0] != language)
+    for _, title in ordered:
         lowered = title.lower()
         if (
             len(title.split()) >= 3

@@ -8,7 +8,7 @@ must quote the page.
 
 import re
 from dataclasses import dataclass, field
-from urllib.parse import urljoin, urlparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse
 
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString, PreformattedString
@@ -49,10 +49,23 @@ class LinkCollector:
     documents: dict[str, LinkedDocument] = field(default_factory=dict)
 
     def add(self, href: str, title: str | None) -> None:
-        url = urljoin(self.base_url, href.strip())
+        url = _without_tracking(urljoin(self.base_url, href.strip()))
         if not is_document_url(url) or url in self.documents:
             return
         self.documents[url] = LinkedDocument(url=url, title=clean(title or "") or None)
+
+
+def _without_tracking(url: str) -> str:
+    """Drop analytics parameters (`_gl`, `utm_*`, `gclid`) that make one file look like many."""
+    parts = urlparse(url)
+    if not parts.query:
+        return url
+    kept = [
+        (key, value)
+        for key, value in parse_qsl(parts.query, keep_blank_values=True)
+        if not key.startswith(("utm_", "_gl", "_ga", "gclid", "fbclid"))
+    ]
+    return parts._replace(query=urlencode(kept)).geturl()
 
 
 def markdown_text(value: str, links: LinkCollector, link_title: str | None = None) -> str:
