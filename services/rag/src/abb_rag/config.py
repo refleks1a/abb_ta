@@ -16,6 +16,13 @@ class Settings(BaseSettings):
     embedding_tokens_per_minute: int = Field(
         default=900_000, description="Stay under the OpenAI account's embedding TPM limit"
     )
+    answer_model: str = Field(
+        default="gpt-6-luna", description="OpenAI chat model that writes answers"
+    )
+    answer_passages: int = Field(default=8, ge=1, le=20, description="Passages sent per answer")
+    answer_max_output_tokens: int = Field(
+        default=1000, description="Cap on answer tokens, including any reasoning tokens"
+    )
 
 
 @lru_cache

@@ -4,25 +4,30 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from abb_rag import __version__
+from abb_rag import __version__, logs
+from abb_rag.answering import AnswerModel, OpenAIAnswerModel
 from abb_rag.config import Settings, get_settings
 from abb_rag.db import create_engine, create_sessionmaker
 from abb_rag.embeddings import Embedder, OpenAIEmbedder
 from abb_rag.ingestion import Indexer, fail_interrupted
 from abb_rag.migrate import head_revision
-from abb_rag.routes import health, search, snapshots
+from abb_rag.routes import answer, health, search, snapshots
 
 log = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None, embedder: Embedder | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    embedder: Embedder | None = None,
+    answer_model: AnswerModel | None = None,
+) -> FastAPI:
     """App factory. Run with `uvicorn abb_rag.main:create_app --factory`.
 
-    Without an injected `embedder`, OpenAI embeddings are used when OPENAI_API_KEY is set;
-    without one, the service still lists snapshots but cannot index or search.
+    Without an injected `embedder` and `answer_model`, OpenAI is used when OPENAI_API_KEY is
+    set; without a key, the service still lists snapshots but cannot index, search or answer.
     """
     resolved = settings or get_settings()
-    _configure_logging()
+    logs.configure("abb_rag", "rag")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -34,6 +39,7 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
         app.state.head_revision = head_revision()
         backend = embedder or _openai_embedder(resolved)
         app.state.indexer = Indexer(sessions, backend) if backend else None
+        app.state.answer_model = answer_model or _openai_answer_model(resolved)
         try:
             interrupted = await fail_interrupted(sessions)
             if interrupted:
@@ -49,6 +55,7 @@ def create_app(settings: Settings | None = None, embedder: Embedder | None = Non
     app.include_router(health.router)
     app.include_router(snapshots.router, prefix="/v1")
     app.include_router(search.router, prefix="/v1")
+    app.include_router(answer.router, prefix="/v1")
     return app
 
 
@@ -64,12 +71,11 @@ def _openai_embedder(settings: Settings) -> Embedder | None:
     )
 
 
-def _configure_logging() -> None:
-    """Uvicorn configures only its own loggers; show this service's progress lines too."""
-    logger = logging.getLogger("abb_rag")
-    if not logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
-        logger.addHandler(handler)
-        logger.setLevel(logging.INFO)
-        logger.propagate = False
+def _openai_answer_model(settings: Settings) -> AnswerModel | None:
+    if settings.openai_api_key is None or not settings.openai_api_key.get_secret_value():
+        return None
+    return OpenAIAnswerModel(
+        settings.openai_api_key.get_secret_value(),
+        settings.answer_model,
+        settings.answer_max_output_tokens,
+    )

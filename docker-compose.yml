@@ -32,6 +32,7 @@ services:
       RAG_DATABASE_URL: postgresql+asyncpg://rag_svc:${RAG_DB_PASSWORD:-rag_local}@db:5432/abb
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       RAG_EMBEDDING_TOKENS_PER_MINUTE: ${RAG_EMBEDDING_TOKENS_PER_MINUTE:-900000}
+      RAG_ANSWER_MODEL: ${RAG_ANSWER_MODEL:-gpt-6-luna}
     depends_on:
       db:
         condition: service_healthy
