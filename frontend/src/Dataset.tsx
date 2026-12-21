@@ -184,6 +184,10 @@ export function Dataset({ onReady }: { onReady: (datasetId: string | null) => vo
   const dataset = phase.state === 'stored' ? phase.dataset : phase.dataset!
   const { meta } = dataset
   const indexFailed = snapshot?.status === 'failed'
+  // Offer to send the stored copy when it is intact and the last attempt did not produce a
+  // snapshot (never sent, sending failed, indexing failed, or the server lost it).
+  const canIndex =
+    dataset.verified && (phase.state === 'error' || missing || indexFailed || !meta.datasetId)
   return (
     <>
       {phase.state === 'error' && <p className="error">{phase.message}</p>}
@@ -211,7 +215,7 @@ export function Dataset({ onReady }: { onReady: (datasetId: string | null) => vo
         </dd>
       </dl>
       <div className="actions">
-        {(missing || indexFailed || !meta.datasetId) && (
+        {canIndex && (
           <button type="button" onClick={() => void index(dataset)}>
             Index again
           </button>
