@@ -4,10 +4,11 @@ A web app that answers questions about ABB Bank using text scraped from its offi
 website. The chat answers only from the uploaded data and cites the saved source
 passages. Every question and answer is stored with timestamps and shown in charts.
 
-> **Status:** Day 3b complete. A real export is uploaded in the browser, kept in local
-> storage and indexed. The chat answers from it with checked citations, behind three
-> guardrails, and every question is charted and listed. Day 4 (hybrid search, follow-ups,
-> location questions) is next; see the [roadmap](./ROADMAP.md).
+> **Status:** Day 4, checkpoint 1 complete. A real export is uploaded in the browser, kept
+> in local storage and indexed. The chat answers from it with checked citations, using hybrid
+> search across the Azerbaijani, English and Russian pages, behind three guardrails, and
+> every question is charted and listed. Follow-ups, comparisons and location questions are
+> next; see the [roadmap](./ROADMAP.md).
 
 ## How it fits together
 
@@ -48,6 +49,8 @@ compressed copy in local storage and the server indexes it. A full index of the
 reuses the earlier vectors, so only new or changed passages are embedded.
 
 Once a snapshot is ready, **Ask** answers questions from it alone, citing the saved passages.
+Search combines keyword and embedding matches in every language, so an English question
+still finds a fact that only the Azerbaijani page states, and the answer says so.
 A citation opens the passage as it was collected. **Stop** ends an answer, which is then
 recorded as interrupted. **Interactions** charts every question by outcome, and
 **Recent questions** lists them with their answers, filtered by outcome. Answers use
@@ -69,7 +72,7 @@ Three guardrails apply to every question:
 | `POST /api/snapshots` | Upload an export (JSON, optionally `Content-Encoding: gzip`). 202 starts indexing; 200 means an identical snapshot already exists |
 | `GET /api/snapshots/{id}` | Status and progress: `indexing`, `ready` or `failed`, passages embedded, error |
 | `GET /api/snapshots` | All snapshots, newest first, and the default for new chats (the latest ready one) |
-| `POST /api/search` | Dense search over a ready snapshot: `{"query": "…", "limit": 10}` |
+| `POST /api/search` | Passage search over a ready snapshot: `{"query": "…", "limit": 10, "mode": "hybrid"}`. `mode: "dense"` gives the embedding-only baseline |
 | `POST /api/conversations` | Start a conversation pinned to a ready snapshot: `{"dataset_id": "…"}` |
 | `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, `done` or `error`). `message` carries the question as stored; `done` carries a `replacement` when a guardrail changed the reply |
 | `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |

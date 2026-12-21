@@ -423,6 +423,53 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Name outcomes in one shared module for the chart, its legend and the table, so a color always means the same outcome.
 - **Follow-up** — Day 4b: operators only; guests and customers see their own conversations.
 
+## 2026-12-22 — Hybrid search: keyword and dense ranks per language, fused, one copy per text
+
+- **Context and evidence** — Dense search alone found the evidence for 3 of the 6 seed cases. It missed exact terms: "ABB-nin SWIFT kodu nədir?" and "ABB-nin baş ofisi harada yerləşir?" are answered on the Rekvizitlər page, which ranked 19th and 99th. English questions also missed facts that only the Azerbaijani pages state.
+- **Decision or observation** —
+  - **Keyword search (PostgreSQL `simple` configuration, GIN index, filtered by snapshot):**
+    - **weight A** holds what a passage is about: the page title and headings, a table's row labels ("SWIFT kodu", "VÖEN", "Kredit müddəti") and an FAQ entry's question. The passage text is weight B. Migration 0003 rewrites existing snapshots; ingestion writes the same expression;
+    - **query terms:**
+      - endings are stripped (Azerbaijani case, possession and plural; Russian and English endings), and the rest is matched as a prefix ("ofisi" becomes `ofi:*`);
+      - question words and "abb" are dropped: "abb" is in 44% of passages, and every question means it;
+      - "İ" is lowered the way PostgreSQL lowers it;
+    - **scoring:** each term's match is weighted by its rarity in the snapshot (BM25 inverse document frequency). Adjacent question words also count as a phrase: "baş ofis" is in 46 passages, "baş" in 1,694.
+  - **Per language:** dense and keyword search each rank 40 candidates within Azerbaijani, English and Russian. Reciprocal rank fusion (k = 60) weights the question's language 1.0 and the others 0.5; on a tie, the question's language goes first.
+  - **One copy per text:** 10% of passages repeat another's text, often Azerbaijani text under an English or Russian address. Copies are reduced to one, the copy in the question's language, at the best score of its copies.
+  - **Azerbaijani versions:** after the top 2 English or Russian hits, the passage at the same position on the page's Azerbaijani version is added. Language versions share the URL path and, on product pages, their section order. The Azerbaijani pages are the most complete.
+  - **Prompt version 2:** say when a fact comes only from a page in another language, and give both values, each cited, when language versions disagree.
+  - **`/api/search`** takes `mode`, hybrid by default; `dense` keeps the baseline for comparison.
+- **Results** —
+  - **Evaluation set:** 31 cases (22 dev, 9 holdout), including cross-language cases, a known disagreement and 3 follow-ups. Every quote was checked against the snapshot.
+  - **Dev cases, evidence among the passages the model sees:** dense 12 of 22; hybrid 22 of 22 (19 single, and 3 follow-ups when joined to their previous question).
+  - **Tuning, on dev cases only:**
+    - with 20 candidates and before row labels were weighted, an other-language weight of 1.0 found 15, 0.75 found 16, and 0 to 0.5 found 18. At 1.0 each language's best passage ties, and the top 8 fill with the same sections in three languages;
+    - row labels at weight A then turned 18 into 21. The bank's details row had ranked 28th of the Azerbaijani passages that mention VÖEN;
+    - 30 to 60 candidates per language found 22 at weights 0.25 and 0.5; 20 candidates missed the mortgage term (dense rank 28). The defaults, 40 and 0.5, sit inside that range;
+    - holdout cases were not used for tuning.
+  - **Answers:** the SWIFT code and the head office are now answered with a citation; both used to say the data lacked them. The TamKart Max grace period is answered as 60 days, with a note that the English summary says 24 months.
+  - **Speed:** search 0.3–0.4 s in the database, about 0.9 s through the API with the question's embedding. The answer still waits for moderation when that is slower.
+- **Practice to keep or change** — Measure every retrieval change with `scripts/check_retrieval.py` on the dev split, and keep the holdout split for the final check. Label evidence with every passage that answers, not only the first one found: the UPT case first listed only the summary table, while the FAQ answers it too.
+- **Follow-up** —
+  - **Day 6:** the holdout run. An English question whose answer is only on the Azerbaijani tariff row was asked once through the chat during the acceptance check. It cited the English tariff and missed the debit-side commission, because the Azerbaijani versions follow only the top 2 hits, which were FAQ entries. It was not tuned on.
+  - **Day 5:** whether table passages should get their Azerbaijani version first.
+
+## 2026-12-22 — Follow-ups: the answer model decides what it needs, instead of a rewrite step before every search
+
+- **Context and evidence** — The plan was to rewrite every question into a standalone search query before searching. Measured over 30 calls, the rewrite took 1.2–1.6 s with gpt-6-luna, and 1.6–2.8 s with gpt-4.1-mini, on every question. A first question rarely needs it.
+- **Decision or observation** —
+  - **The first search runs as today,** alongside moderation. A follow-up is searched together with the previous question.
+  - **The answer model gets the question, the last 3 turns and the passages,** with tools: search again with its own query, ask which card, find service points, compare cards, list cards. If the passages answer, it answers at once; otherwise it uses at most 2 tools.
+  - **The prompt checks "which card?" first,** with a worked example, and location questions always use the location tool.
+  - **Reasoning effort `none`:** with tools, Chat Completions allows no other effort for this model ("function tools conflict with the requested reasoning_effort").
+  - **The answer model still starts only after moderation passes.**
+- **Results** — A prototype over 10 questions, 3 runs each:
+  - the right path in 29 of 30. Without the "check first" rule and example, the ambiguous "What is its cashback?" was answered instead of asking, 3 of 3;
+  - **time to first words:** answered at once 1.2 s, against 2.4 s today for the same questions (today's answers spend about 1.2 s reasoning); searched again 3.1 s against 3.3 s;
+  - about 1,900 input tokens per call, roughly $0.0002–0.0005 per question.
+- **Practice to keep or change** — Measure a model step before adding it to every request.
+- **Follow-up** — Checkpoint 2 builds the tool loop; Day 5 compares answer quality with reasoning on, through the Responses API, which allows reasoning with tools.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

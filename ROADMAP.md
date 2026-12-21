@@ -64,6 +64,10 @@ Added after the Day 3 review. The guardrails come before Day 4, because Day 4 me
 - Remove exact duplicate passages from the candidates, keeping the copy in the question's language. 2,045 of 19,502 passages (10.5%) repeat another passage's text; 1,242 of them are Azerbaijani text served again under English or Russian URLs.
 - Expand the evaluation set toward 30 labeled cases, including Azerbaijani and English questions, similar names, missing facts, and ambiguous follow-ups. Reserve a subset for the final check. Include the two misses found in the Day 3 review: "ABB-nin SWIFT kodu nədir?" and "ABB-nin baş ofisi harada yerləşir?". Both are answered on the Rekvizitlər page, which dense search does not rank in its top 8.
 
+- **Checkpoint 1, search quality: done 2026-12-22.** Hybrid search (keyword and dense ranks per language, fused, one copy per text, Azerbaijani versions of top hits), prompt version 2, `mode` on `/api/search`, the keep-alive fix and `safety_identifier`. The evaluation set has 31 cases; hybrid search finds the evidence for 22 of 22 dev cases, dense for 12. See the [decision log](./DECISION_LOG.md).
+- **Checkpoint 2, conversation:** the answer model gets recent turns and tools (search again, ask which card, compare, list cards) and decides what it needs; there is no rewrite step before every search (see the decision log).
+- **Checkpoint 3, location:** the service-point tool.
+
 - [ ] **Acceptance check.** Ask about one card, follow up without naming it, then compare two cards. Inspect evidence for both products and verify that a missing fee is displayed as unknown. Repeat an ambiguous follow-up and confirm that the app asks which card the user means. Ask for the nearest cash-in ATM to a named district and to a shared location, and check the distances.
 
 ## Day 4b — Accounts with guest mode (Firebase)

@@ -2,6 +2,36 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Day 4, checkpoint 1 done: hybrid search, a 31-case evaluation set, prompt version 2
+
+- **Resume here.** Day 4, checkpoint 2 (conversation): the API sends the last 3 turns, and the answer model gets the tools (search again, list cards, ask which card, compare). The design and its measurements are in the [decision log](./DECISION_LOG.md); the plan's checkpoints are in the roadmap. Snapshot `87e0ee80…` is still the one in use.
+- **Work completed.**
+  - **Contracts:** `SearchMode`; `SearchRequest.mode` (hybrid by default) and `SearchResponse.mode`; `AnswerRequest.safety_identifier`.
+  - **RAG service:**
+    - `lexical.py`: query terms (endings stripped, prefix match, stopwords, "İ" lowered as PostgreSQL does), phrases, and the indexed document;
+    - migration 0003: titles, headings, table row labels and FAQ questions at weight A, text at B;
+    - `retrieval.py`: `hybrid()`, with per-language dense and keyword ranks, fusion, one copy per text, Azerbaijani versions of top hits; `nearest()` kept as the dense mode;
+    - prompt version 2 (other-language facts named, disagreements shown); `safety_identifier` passed to OpenAI;
+    - `language_of` recognises Azerbaijani typed without its letters;
+    - settings `search_candidates_per_language` (40), `search_other_language_weight` (0.5), `search_sibling_hits` (2); uvicorn keep-alive 30 s.
+  - **API:** idle RAG connections dropped after 20 s (below the RAG server's 30 s); the reason for a 502 is logged; `safety_identifier` is a hash of the conversation ID.
+  - **Evaluation:** `eval/cases/day4.jsonl` adds 25 cases (31 in all: 22 dev, 9 holdout, 3 follow-ups); `scripts/check_retrieval.py` gains `--mode`, `--split` and follow-ups.
+  - **Tests:** 154 (23 new): query terms and phrases, the Azerbaijani address of a page, keyword matches on word forms, Azerbaijani versions, one copy per text, the tie rule, the weight-A words, dense mode, `mode` forwarded, the safety identifier end to end.
+- **Decisions.** See the [decision log](./DECISION_LOG.md): hybrid search, and the answer model deciding what it needs instead of a rewrite step.
+- **Results.**
+  - **Retrieval, dev cases:** hybrid 22 of 22, dense 12 of 22.
+  - **Answers through the API:** the SWIFT code and the head office are answered with citations; the TamKart Max grace period is answered as 60 days, with the English summary's "24 months" pointed out.
+  - **Chrome:** "What is the bank's SWIFT code?" answered "IBAZAZ2X" citing Requisites › Details.
+- **Failures and recovery.**
+  - **`setweight` rejected a bound parameter** (it takes PostgreSQL's one-byte `"char"`); the weight is now written in the SQL.
+  - **The first hybrid run was worse than dense** at an other-language weight of 1.0: each language's best passage tied, and the top 8 held the same sections in three languages. Tuning on dev cases fixed it.
+  - **One 502 (read timeout)** on the first searches after migration 0003 rewrote 79k rows twice, with a cold database cache. A cold restart of the RAG service later took 1.0 s for the first search.
+  - **A holdout case was asked once through the chat** during the acceptance check (the English TamKart debit-side commission). It missed the Azerbaijani tariff row; nothing was tuned on it. It is recorded for Day 6.
+- **Open items.**
+  - **Azerbaijani versions follow the top 2 hits by rank;** whether tariff tables should come first is a Day 5 question.
+  - **Positions do not always line up across languages** (the cash-loan FAQ has one item fewer in English), so a version found by position can be the neighbouring entry.
+  - **The local database holds 6 snapshots** (1.25 GB for passages); old ones can be removed when no conversation uses them.
+
 ## 2026-12-21 — Day 3b passed: three guardrails and the "Recent questions" table
 
 - **Resume here.** Day 4, checkpoint 1 (search quality): hybrid search, duplicate removal, and the cross-language plan, measured with `scripts/check_retrieval.py` (3 of 6 now, by design). Snapshot `87e0ee80…` is still the one in use.
