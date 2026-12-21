@@ -173,6 +173,7 @@ def test_upload_indexes_publishes_and_searches(client: TestClient) -> None:
     ).json()["hits"][0]
     assert atm["passage_type"] == "service_point"
     assert atm["text"].startswith("Bankomat: ATM Gənclik Mall")
+    assert (atm["page_title"], atm["page_url"]) == ("Bankomatlar", "https://abb-bank.az/atm")
 
 
 def test_the_same_file_reuses_its_snapshot_and_unchanged_passages_reuse_vectors(

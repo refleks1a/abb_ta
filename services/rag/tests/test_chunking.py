@@ -139,3 +139,13 @@ def test_a_long_caption_is_kept_once_and_repeated_short() -> None:
     assert sum(clause.strip() in chunk.text for chunk in chunks) == 1
     assert all(chunk.text.split("\n")[0].endswith("…") for chunk in chunks)
     assert all(len(chunk.text) <= MAX_CHARS for chunk in chunks)
+
+
+def test_a_passage_without_letters_is_dropped() -> None:
+    chart = TableBlock(rows=[["31%", "69%"]], header_rows=0)
+    kept = ParagraphBlock(text="Komissiya 1% təşkil edir.")
+    assert [chunk.text for chunk in chunk_page(_page(chart, kept))] == [kept.text]
+    assert chunk_page(_page(ParagraphBlock(text="37"))) == []
+    # Numbers next to words stay: only a passage with no letters at all is dropped.
+    merged = chunk_page(_page(ParagraphBlock(text="37"), kept))
+    assert [chunk.text for chunk in merged] == [f"37\n{kept.text}"]

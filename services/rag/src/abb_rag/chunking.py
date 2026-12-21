@@ -35,7 +35,7 @@ from abb_contracts.export import (
 )
 from abb_contracts.snapshots import PassageType
 
-CHUNKER_VERSION = "3"
+CHUNKER_VERSION = "4"
 MAX_CHARS = 1500
 MIN_CHARS = 450
 OVERLAP_CHARS = 150
@@ -209,7 +209,10 @@ class _PageChunker:
     def _emit(
         self, start: int, end: int, path: tuple[str, ...], kind: PassageType, text: str
     ) -> None:
-        self.chunks.append(Chunk(0, start, end, path, kind, text, ""))
+        # Text with no letters at all (PDF chart labels, page numbers) answers nothing, yet
+        # its embedding input carries the page title and would compete for search slots.
+        if any(char.isalpha() for char in text):
+            self.chunks.append(Chunk(0, start, end, path, kind, text, ""))
 
 
 def _number(chunks: list[Chunk], title: str) -> list[Chunk]:
@@ -284,6 +287,36 @@ def _overlap(unit: _Unit) -> _Unit | None:
         carried = f"{sentence} {carried}".strip()
     return _Unit(unit.block, carried) if carried else None
 
+
+def network_title(kind: ServicePointKind, language: str) -> str:
+    """Title for a service-network page (branches, ATMs, ...) that is not in the export: the
+    site loads those lists at runtime, so the crawl has no page entry to take a title from."""
+    return _NETWORK_TITLES.get(language, _NETWORK_TITLES["en"])[kind]
+
+
+_NETWORK_TITLES: dict[str, dict[ServicePointKind, str]] = {
+    "az": {
+        ServicePointKind.BRANCH: "Filiallar",
+        ServicePointKind.DEPARTMENT: "Şöbələr",
+        ServicePointKind.ATM: "Bankomatlar",
+        ServicePointKind.PAYMENT_TERMINAL: "Ödəniş terminalları",
+        ServicePointKind.ABROAD_OFFICE: "Xaricdəki nümayəndəliklər",
+    },
+    "en": {
+        ServicePointKind.BRANCH: "Branches",
+        ServicePointKind.DEPARTMENT: "Departments",
+        ServicePointKind.ATM: "ATMs",
+        ServicePointKind.PAYMENT_TERMINAL: "Payment terminals",
+        ServicePointKind.ABROAD_OFFICE: "Offices abroad",
+    },
+    "ru": {
+        ServicePointKind.BRANCH: "Филиалы",
+        ServicePointKind.DEPARTMENT: "Отделения",
+        ServicePointKind.ATM: "Банкоматы",
+        ServicePointKind.PAYMENT_TERMINAL: "Платёжные терминалы",
+        ServicePointKind.ABROAD_OFFICE: "Представительства за рубежом",
+    },
+}
 
 _POINT_LABELS: dict[str, dict[str, str]] = {
     "az": {

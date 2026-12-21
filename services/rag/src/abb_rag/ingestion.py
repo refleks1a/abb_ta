@@ -24,7 +24,13 @@ from abb_contracts.export import DatasetExport, Extraction
 from abb_contracts.export import Page as ExportPage
 from abb_contracts.export import ServicePoint as ExportPoint
 from abb_contracts.snapshots import SnapshotSource, SnapshotStatus
-from abb_rag.chunking import CHUNKER_VERSION, Chunk, chunk_page, chunk_service_point
+from abb_rag.chunking import (
+    CHUNKER_VERSION,
+    Chunk,
+    chunk_page,
+    chunk_service_point,
+    network_title,
+)
 from abb_rag.embeddings import Embedder, EmbeddingError, embed_all, embedding_key
 from abb_rag.models import Dataset, Page, Passage, ServicePoint
 
@@ -165,7 +171,8 @@ async def _index(
     points: list[tuple[UUID, ExportPoint]] = []
     for point in export.service_points:
         if point.source_url not in by_url:  # the list page was not exported; cite its URL
-            stub = _stub_page(point.source_url, point.language, export.generated_at)
+            title = network_title(point.kind, point.language)
+            stub = _stub_page(point.source_url, title, point.language, export.generated_at)
             pages.append((uuid4(), stub))
             by_url[point.source_url] = (pages[-1][0], stub.title)
         page_id, title = by_url[point.source_url]
@@ -351,11 +358,11 @@ def _point_row(dataset_id: UUID, point_id: UUID, point: ExportPoint) -> dict[str
     }
 
 
-def _stub_page(url: str, language: str, collected_at: datetime) -> ExportPage:
+def _stub_page(url: str, title: str, language: str, collected_at: datetime) -> ExportPage:
     return ExportPage(
         url=url,
         canonical_url=url,
-        title=url,
+        title=title,
         language=language,
         collected_at=collected_at,
         content_hash="sha256:none",
