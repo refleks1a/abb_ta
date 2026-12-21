@@ -1,16 +1,20 @@
 """Typed HTTP client for the RAG service. Every response is parsed into a shared contract."""
 
-from typing import Annotated, Any
+from collections.abc import AsyncIterator
+from typing import Annotated, Any, NoReturn
 from uuid import UUID
 
 import httpx
 from fastapi import Depends, Request
 from pydantic import BaseModel, ValidationError
 
+from abb_contracts.base import Contract
+from abb_contracts.chat import AnswerRequest, SavedPassage, decode_event
 from abb_contracts.health import ReadinessReport
 from abb_contracts.snapshots import SearchRequest, SearchResponse, SnapshotList, SnapshotSummary
 
 UPLOAD_TIMEOUT_SECONDS = 120.0  # validating a 20 MiB export takes a few seconds
+ANSWER_READ_TIMEOUT_SECONDS = 60.0  # longest silence between two events of an answer
 
 
 class RagUnavailableError(Exception):
@@ -59,6 +63,29 @@ class RagClient:
             response, "POST /v1/snapshots", SnapshotSummary, {200, 202}
         )
 
+    async def get_passage(self, passage_id: UUID) -> SavedPassage:
+        return await self._send("GET", f"/v1/passages/{passage_id}", SavedPassage)
+
+    async def answer(self, request: AnswerRequest, trace_id: str) -> "AnswerStream":
+        """Open the answer stream. A refusal before streaming (unknown or unready snapshot,
+        no OpenAI key) raises like any other call; events are read from the result."""
+        outgoing = self._http.build_request(
+            "POST",
+            "/v1/answer",
+            json=request.model_dump(mode="json"),
+            headers={"X-Trace-Id": trace_id, "Accept": "text/event-stream"},
+            timeout=httpx.Timeout(self._http.timeout.connect, read=ANSWER_READ_TIMEOUT_SECONDS),
+        )
+        try:
+            response = await self._http.send(outgoing, stream=True)
+        except httpx.HTTPError as exc:
+            raise RagUnavailableError(f"POST /v1/answer: {type(exc).__name__}: {exc}") from exc
+        if response.status_code != 200:
+            await response.aread()
+            await response.aclose()
+            self._raise_for(response, "POST /v1/answer")
+        return AnswerStream(response)
+
     async def search(self, request: SearchRequest) -> SearchResponse:
         return await self._send(
             "POST", "/v1/search", SearchResponse, json=request.model_dump(mode="json")
@@ -82,20 +109,51 @@ class RagClient:
             raise RagUnavailableError(f"{method} {path}: {type(exc).__name__}: {exc}") from exc
 
     @staticmethod
+    def _raise_for(response: httpx.Response, label: str) -> NoReturn:
+        code, detail = response.status_code, _detail(response)
+        # A refusal, or a stated reason the service cannot do it now (no OpenAI key, quota
+        # exhausted): the browser should see the reason. A bare 5xx is an outage.
+        if 400 <= code < 500 or (code in {502, 503} and detail is not None):
+            raise RagRejectedError(code, detail or f"HTTP {code}")
+        raise RagUnavailableError(f"{label}: HTTP {code}")
+
+    @staticmethod
     def _parse[T: BaseModel](
         response: httpx.Response, label: str, model: type[T], accept: set[int]
     ) -> T:
         if response.status_code not in accept:
-            code, detail = response.status_code, _detail(response)
-            # A refusal, or a stated reason the service cannot do it now (no OpenAI key, quota
-            # exhausted): the browser should see the reason. A bare 5xx is an outage.
-            if 400 <= code < 500 or (code in {502, 503} and detail is not None):
-                raise RagRejectedError(code, detail or f"HTTP {code}")
-            raise RagUnavailableError(f"{label}: HTTP {code}")
+            RagClient._raise_for(response, label)
         try:
             return model.model_validate_json(response.content)
         except ValidationError as exc:
             raise RagUnavailableError(f"{label}: response violates contract: {exc}") from exc
+
+
+class AnswerStream:
+    """Events of one answer as contract models, read from the RAG service's SSE stream."""
+
+    def __init__(self, response: httpx.Response) -> None:
+        self._response = response
+
+    async def events(self) -> AsyncIterator[Contract]:
+        name, data = "", []
+        try:
+            async for line in self._response.aiter_lines():
+                if line.startswith("event:"):
+                    name = line.removeprefix("event:").strip()
+                elif line.startswith("data:"):
+                    data.append(line.removeprefix("data:").strip())
+                elif not line and name:
+                    yield decode_event(name, "\n".join(data))
+                    name, data = "", []
+        except httpx.HTTPError as exc:
+            raise RagUnavailableError(f"answer stream: {type(exc).__name__}: {exc}") from exc
+        except (KeyError, ValidationError) as exc:
+            raise RagUnavailableError(f"answer stream violates contract: {exc}") from exc
+
+    async def aclose(self) -> None:
+        """Closing the stream tells the RAG service the client left, which stops the model."""
+        await self._response.aclose()
 
 
 def _detail(response: httpx.Response) -> str | None:

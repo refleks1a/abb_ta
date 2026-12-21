@@ -65,3 +65,8 @@ class Message(Base):
     first_token_at: Mapped[datetime | None]
     completed_at: Mapped[datetime | None]
     timings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    trace_id: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    error: Mapped[str | None] = mapped_column(Text)

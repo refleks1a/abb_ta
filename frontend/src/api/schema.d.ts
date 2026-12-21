@@ -108,15 +108,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Conversation
+         * @description Start a conversation pinned to a ready snapshot; every answer in it uses that one.
+         */
+        post: operations["create_conversation_api_conversations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask
+         * @description Ask a question. It is stored at once; the answer streams back and its outcome
+         *     (completed, interrupted or failed) is stored when the stream ends.
+         */
+        post: operations["ask_api_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/passages/{passage_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Passage
+         * @description A cited passage as saved in its snapshot: text, page title, section, collection date.
+         */
+        get: operations["get_passage_api_passages__passage_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analytics/interactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Interactions
+         * @description Questions in the last `days`, per hour or day in the viewer's time zone, by outcome:
+         *     completed, interrupted, failed, still streaming, and completed without a source.
+         *     Every bucket of the window is listed, with zeros where nothing was asked.
+         */
+        get: operations["interactions_api_analytics_interactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AnswerEvent
+         * @description One server-sent event of an answer stream (documents the stream in OpenAPI).
+         */
+        AnswerEvent: {
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "message" | "status" | "sources" | "delta" | "done" | "error";
+            /** Data */
+            data: components["schemas"]["MessageEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["SourcesEvent"] | components["schemas"]["DeltaEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+        };
+        /**
+         * AnswerStage
+         * @enum {string}
+         */
+        AnswerStage: "searching" | "writing";
+        /** AnswerTimings */
+        AnswerTimings: {
+            /** Retrieval Ms */
+            retrieval_ms: number;
+            /** Generation Ms */
+            generation_ms: number;
+            /**
+             * First Text Ms
+             * @description From the start of generation to the first answer text
+             */
+            first_text_ms: number | null;
+        };
+        /**
+         * AskRequest
+         * @description Browser → API: a question in a conversation.
+         */
+        AskRequest: {
+            /** Question */
+            question: string;
+        };
+        /**
          * CheckStatus
          * @enum {string}
          */
         CheckStatus: "ok" | "fail";
+        /** ConversationSummary */
+        ConversationSummary: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** DeltaEvent */
+        DeltaEvent: {
+            /** Text */
+            text: string;
+        };
         /**
          * DependencyCheck
          * @description Result of probing one dependency (database, extension, downstream service).
@@ -130,10 +274,122 @@ export interface components {
             /** Detail */
             detail?: string | null;
         };
+        /**
+         * DoneEvent
+         * @description The answer is complete. `cited_passage_ids` are the valid citations, in order of first
+         *     use; `answer_found` is false when the answer cited no source.
+         */
+        DoneEvent: {
+            /** Cited Passage Ids */
+            cited_passage_ids: string[];
+            /** Answer Found */
+            answer_found: boolean;
+            /** Model */
+            model: string;
+            /** Prompt Version */
+            prompt_version: string;
+            usage: components["schemas"]["TokenUsage"] | null;
+            timings: components["schemas"]["AnswerTimings"];
+        };
+        /** ErrorEvent */
+        ErrorEvent: {
+            /** Message */
+            message: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** InteractionBucket */
+        InteractionBucket: {
+            /** Total */
+            total: number;
+            /** Completed */
+            completed: number;
+            /** Interrupted */
+            interrupted: number;
+            /** Failed */
+            failed: number;
+            /** In Progress */
+            in_progress: number;
+            /** Not Found */
+            not_found: number;
+            /** Median First Text Ms */
+            median_first_text_ms: number | null;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+        };
+        /**
+         * InteractionCounts
+         * @description Questions by outcome. `not_found` counts completed answers that cited no source;
+         *     `in_progress` counts answers still streaming.
+         */
+        InteractionCounts: {
+            /** Total */
+            total: number;
+            /** Completed */
+            completed: number;
+            /** Interrupted */
+            interrupted: number;
+            /** Failed */
+            failed: number;
+            /** In Progress */
+            in_progress: number;
+            /** Not Found */
+            not_found: number;
+            /** Median First Text Ms */
+            median_first_text_ms: number | null;
+        };
+        /** InteractionStats */
+        InteractionStats: {
+            /**
+             * Bucket
+             * @enum {string}
+             */
+            bucket: "hour" | "day";
+            /** Time Zone */
+            time_zone: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Buckets */
+            buckets: components["schemas"]["InteractionBucket"][];
+            totals: components["schemas"]["InteractionCounts"];
+        };
+        /**
+         * MessageEvent
+         * @description First event from the API: where the question and its answer are stored.
+         */
+        MessageEvent: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /** Trace Id */
+            trace_id: string;
+        };
+        /**
+         * NewConversation
+         * @description Browser → API: start a conversation pinned to a ready snapshot.
+         */
+        NewConversation: {
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
         };
         /**
          * PassageType
@@ -153,6 +409,38 @@ export interface components {
             ready: boolean;
             /** Checks */
             checks: components["schemas"]["DependencyCheck"][];
+        };
+        /**
+         * SavedPassage
+         * @description A passage as saved in its snapshot: what a citation opens.
+         */
+        SavedPassage: {
+            /**
+             * Passage Id
+             * Format: uuid
+             */
+            passage_id: string;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            passage_type: components["schemas"]["PassageType"];
+            /** Heading Path */
+            heading_path: string[];
+            /** Text */
+            text: string;
+            /** Page Url */
+            page_url: string;
+            /** Page Title */
+            page_title: string;
+            /** Language */
+            language: string;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
         };
         /** SearchHit */
         SearchHit: {
@@ -273,6 +561,61 @@ export interface components {
             embedding_dimensions: number;
             /** Error */
             error?: string | null;
+        };
+        /**
+         * Source
+         * @description A passage given to the answer model, numbered as the model cites it: [1], [2], …
+         */
+        Source: {
+            /**
+             * Passage Id
+             * Format: uuid
+             */
+            passage_id: string;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            passage_type: components["schemas"]["PassageType"];
+            /** Heading Path */
+            heading_path: string[];
+            /** Text */
+            text: string;
+            /** Page Url */
+            page_url: string;
+            /** Page Title */
+            page_title: string;
+            /** Language */
+            language: string;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+            /** Number */
+            number: number;
+            /**
+             * Score
+             * @description Cosine similarity, higher is closer
+             */
+            score: number;
+        };
+        /** SourcesEvent */
+        SourcesEvent: {
+            /** Sources */
+            sources: components["schemas"]["Source"][];
+        };
+        /** StatusEvent */
+        StatusEvent: {
+            stage: components["schemas"]["AnswerStage"];
+        };
+        /** TokenUsage */
+        TokenUsage: {
+            /** Input Tokens */
+            input_tokens: number;
+            /** Output Tokens */
+            output_tokens: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -441,6 +784,139 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_conversation_api_conversations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConversation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_api_conversations__conversation_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskRequest"];
+            };
+        };
+        responses: {
+            /** @description Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`…, then `done` or `error`. Each `data` line is the JSON of the event's model. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerEvent"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_passage_api_passages__passage_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passage_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPassage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    interactions_api_analytics_interactions_get: {
+        parameters: {
+            query?: {
+                bucket?: "hour" | "day";
+                /** @description IANA time zone for bucket boundaries */
+                tz?: string;
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionStats"];
                 };
             };
             /** @description Validation Error */

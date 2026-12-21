@@ -24,7 +24,7 @@ UPLOAD_BODY = {
 @router.get("/snapshots")
 async def list_snapshots(rag: RagClientDep) -> SnapshotList:
     """Snapshots the browser can pin a new conversation to. Owned by the RAG service."""
-    return await _forward(rag.list_snapshots())
+    return await forward(rag.list_snapshots())
 
 
 @router.post(
@@ -45,9 +45,7 @@ async def upload_snapshot(
                 status.HTTP_413_CONTENT_TOO_LARGE,
                 f"Upload exceeds {MAX_UPLOAD_BYTES // 1048576} MiB.",
             )
-    code, snapshot = await _forward(
-        rag.upload(bytes(body), request.headers.get("content-encoding"))
-    )
+    code, snapshot = await forward(rag.upload(bytes(body), request.headers.get("content-encoding")))
     response.status_code = code
     return snapshot
 
@@ -55,16 +53,17 @@ async def upload_snapshot(
 @router.get("/snapshots/{dataset_id}")
 async def get_snapshot(dataset_id: UUID, rag: RagClientDep) -> SnapshotSummary:
     """One snapshot, with indexing progress while it is being built."""
-    return await _forward(rag.get_snapshot(dataset_id))
+    return await forward(rag.get_snapshot(dataset_id))
 
 
 @router.post("/search")
 async def search(body: SearchRequest, rag: RagClientDep) -> SearchResponse:
     """Dense passage search over a snapshot (the default one when none is given)."""
-    return await _forward(rag.search(body))
+    return await forward(rag.search(body))
 
 
-async def _forward[T](call: Awaitable[T]) -> T:
+async def forward[T](call: Awaitable[T]) -> T:
+    """Await a RAG call; a refusal keeps its status and reason, an outage becomes 502."""
     try:
         return await call
     except RagRejectedError as exc:

@@ -194,10 +194,326 @@
           }
         }
       }
+    },
+    "/api/conversations": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Create Conversation",
+        "description": "Start a conversation pinned to a ready snapshot; every answer in it uses that one.",
+        "operationId": "create_conversation_api_conversations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewConversation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{conversation_id}/messages": {
+      "post": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Ask",
+        "description": "Ask a question. It is stored at once; the answer streams back and its outcome\n(completed, interrupted or failed) is stored when the stream ends.",
+        "operationId": "ask_api_conversations__conversation_id__messages_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`…, then `done` or `error`. Each `data` line is the JSON of the event's model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnswerEvent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/passages/{passage_id}": {
+      "get": {
+        "tags": [
+          "chat"
+        ],
+        "summary": "Get Passage",
+        "description": "A cited passage as saved in its snapshot: text, page title, section, collection date.",
+        "operationId": "get_passage_api_passages__passage_id__get",
+        "parameters": [
+          {
+            "name": "passage_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Passage Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedPassage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/analytics/interactions": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Interactions",
+        "description": "Questions in the last `days`, per hour or day in the viewer's time zone, by outcome:\ncompleted, interrupted, failed, still streaming, and completed without a source.\nEvery bucket of the window is listed, with zeros where nothing was asked.",
+        "operationId": "interactions_api_analytics_interactions_get",
+        "parameters": [
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "hour",
+                "day"
+              ],
+              "type": "string",
+              "default": "hour",
+              "title": "Bucket"
+            }
+          },
+          {
+            "name": "tz",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "IANA time zone for bucket boundaries",
+              "default": "UTC",
+              "title": "Tz"
+            },
+            "description": "IANA time zone for bucket boundaries"
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 1,
+              "default": 7,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionStats"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AnswerEvent": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "message",
+              "status",
+              "sources",
+              "delta",
+              "done",
+              "error"
+            ],
+            "title": "Event"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MessageEvent"
+              },
+              {
+                "$ref": "#/components/schemas/StatusEvent"
+              },
+              {
+                "$ref": "#/components/schemas/SourcesEvent"
+              },
+              {
+                "$ref": "#/components/schemas/DeltaEvent"
+              },
+              {
+                "$ref": "#/components/schemas/DoneEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ErrorEvent"
+              }
+            ],
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "event",
+          "data"
+        ],
+        "title": "AnswerEvent",
+        "description": "One server-sent event of an answer stream (documents the stream in OpenAPI)."
+      },
+      "AnswerStage": {
+        "type": "string",
+        "enum": [
+          "searching",
+          "writing"
+        ],
+        "title": "AnswerStage"
+      },
+      "AnswerTimings": {
+        "properties": {
+          "retrieval_ms": {
+            "type": "number",
+            "title": "Retrieval Ms"
+          },
+          "generation_ms": {
+            "type": "number",
+            "title": "Generation Ms"
+          },
+          "first_text_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Text Ms",
+            "description": "From the start of generation to the first answer text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "retrieval_ms",
+          "generation_ms",
+          "first_text_ms"
+        ],
+        "title": "AnswerTimings"
+      },
+      "AskRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Question"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "description": "Browser → API: a question in a conversation."
+      },
       "CheckStatus": {
         "type": "string",
         "enum": [
@@ -205,6 +521,47 @@
           "fail"
         ],
         "title": "CheckStatus"
+      },
+      "ConversationSummary": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversation Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "dataset_id",
+          "created_at"
+        ],
+        "title": "ConversationSummary"
+      },
+      "DeltaEvent": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "DeltaEvent"
       },
       "DependencyCheck": {
         "properties": {
@@ -241,6 +598,69 @@
         "title": "DependencyCheck",
         "description": "Result of probing one dependency (database, extension, downstream service)."
       },
+      "DoneEvent": {
+        "properties": {
+          "cited_passage_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Cited Passage Ids"
+          },
+          "answer_found": {
+            "type": "boolean",
+            "title": "Answer Found"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "prompt_version": {
+            "type": "string",
+            "title": "Prompt Version"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TokenUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timings": {
+            "$ref": "#/components/schemas/AnswerTimings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cited_passage_ids",
+          "answer_found",
+          "model",
+          "prompt_version",
+          "usage",
+          "timings"
+        ],
+        "title": "DoneEvent",
+        "description": "The answer is complete. `cited_passage_ids` are the valid citations, in order of first\nuse; `answer_found` is false when the answer cited no source."
+      },
+      "ErrorEvent": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "ErrorEvent"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -253,6 +673,199 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InteractionBucket": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          },
+          "interrupted": {
+            "type": "integer",
+            "title": "Interrupted"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "in_progress": {
+            "type": "integer",
+            "title": "In Progress"
+          },
+          "not_found": {
+            "type": "integer",
+            "title": "Not Found"
+          },
+          "median_first_text_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median First Text Ms"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total",
+          "completed",
+          "interrupted",
+          "failed",
+          "in_progress",
+          "not_found",
+          "median_first_text_ms",
+          "start"
+        ],
+        "title": "InteractionBucket"
+      },
+      "InteractionCounts": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          },
+          "interrupted": {
+            "type": "integer",
+            "title": "Interrupted"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "in_progress": {
+            "type": "integer",
+            "title": "In Progress"
+          },
+          "not_found": {
+            "type": "integer",
+            "title": "Not Found"
+          },
+          "median_first_text_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median First Text Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "total",
+          "completed",
+          "interrupted",
+          "failed",
+          "in_progress",
+          "not_found",
+          "median_first_text_ms"
+        ],
+        "title": "InteractionCounts",
+        "description": "Questions by outcome. `not_found` counts completed answers that cited no source;\n`in_progress` counts answers still streaming."
+      },
+      "InteractionStats": {
+        "properties": {
+          "bucket": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day"
+            ],
+            "title": "Bucket"
+          },
+          "time_zone": {
+            "type": "string",
+            "title": "Time Zone"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/InteractionBucket"
+            },
+            "type": "array",
+            "title": "Buckets"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/InteractionCounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "bucket",
+          "time_zone",
+          "since",
+          "buckets",
+          "totals"
+        ],
+        "title": "InteractionStats"
+      },
+      "MessageEvent": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversation Id"
+          },
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Message Id"
+          },
+          "trace_id": {
+            "type": "string",
+            "title": "Trace Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "message_id",
+          "trace_id"
+        ],
+        "title": "MessageEvent",
+        "description": "First event from the API: where the question and its answer are stored."
+      },
+      "NewConversation": {
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dataset_id"
+        ],
+        "title": "NewConversation",
+        "description": "Browser → API: start a conversation pinned to a ready snapshot."
       },
       "PassageType": {
         "type": "string",
@@ -296,6 +909,66 @@
         ],
         "title": "ReadinessReport",
         "description": "Returned by `/readyz`. `ready` is true only when every check passed."
+      },
+      "SavedPassage": {
+        "properties": {
+          "passage_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Passage Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "passage_type": {
+            "$ref": "#/components/schemas/PassageType"
+          },
+          "heading_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Heading Path"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "page_url": {
+            "type": "string",
+            "title": "Page Url"
+          },
+          "page_title": {
+            "type": "string",
+            "title": "Page Title"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Collected At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "passage_id",
+          "dataset_id",
+          "passage_type",
+          "heading_path",
+          "text",
+          "page_url",
+          "page_title",
+          "language",
+          "collected_at"
+        ],
+        "title": "SavedPassage",
+        "description": "A passage as saved in its snapshot: what a citation opens."
       },
       "SearchHit": {
         "properties": {
@@ -569,6 +1242,127 @@
         ],
         "title": "SnapshotSummary",
         "description": "One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.\n\nWhile indexing, `embedded_count` of `passage_count` passages have vectors; `error` says\nwhy a failed snapshot failed."
+      },
+      "Source": {
+        "properties": {
+          "passage_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Passage Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "passage_type": {
+            "$ref": "#/components/schemas/PassageType"
+          },
+          "heading_path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Heading Path"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "page_url": {
+            "type": "string",
+            "title": "Page Url"
+          },
+          "page_title": {
+            "type": "string",
+            "title": "Page Title"
+          },
+          "language": {
+            "type": "string",
+            "title": "Language"
+          },
+          "collected_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Collected At"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Number"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "Cosine similarity, higher is closer"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "passage_id",
+          "dataset_id",
+          "passage_type",
+          "heading_path",
+          "text",
+          "page_url",
+          "page_title",
+          "language",
+          "collected_at",
+          "number",
+          "score"
+        ],
+        "title": "Source",
+        "description": "A passage given to the answer model, numbered as the model cites it: [1], [2], …"
+      },
+      "SourcesEvent": {
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "type": "array",
+            "title": "Sources"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sources"
+        ],
+        "title": "SourcesEvent"
+      },
+      "StatusEvent": {
+        "properties": {
+          "stage": {
+            "$ref": "#/components/schemas/AnswerStage"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "stage"
+        ],
+        "title": "StatusEvent"
+      },
+      "TokenUsage": {
+        "properties": {
+          "input_tokens": {
+            "type": "integer",
+            "title": "Input Tokens"
+          },
+          "output_tokens": {
+            "type": "integer",
+            "title": "Output Tokens"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "input_tokens",
+          "output_tokens"
+        ],
+        "title": "TokenUsage"
       },
       "ValidationError": {
         "properties": {

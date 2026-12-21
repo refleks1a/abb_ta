@@ -1,0 +1,110 @@
+"""Conversations and questions. Answers stream from the RAG service as server-sent events."""
+
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+
+from abb_api.chat import AnswerRecorder, relay
+from abb_api.db import SessionDep
+from abb_api.models import Conversation, Message
+from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
+from abb_api.routes.snapshots import forward
+from abb_contracts.chat import (
+    AnswerEvent,
+    AnswerRequest,
+    AskRequest,
+    ConversationSummary,
+    MessageEvent,
+    NewConversation,
+    SavedPassage,
+)
+from abb_contracts.snapshots import SnapshotStatus
+
+router = APIRouter(tags=["chat"])
+
+SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+STREAM_DESCRIPTION = (
+    "Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`…, "
+    "then `done` or `error`. Each `data` line is the JSON of the event's model."
+)
+
+
+@router.post("/conversations", status_code=status.HTTP_201_CREATED)
+async def create_conversation(
+    body: NewConversation, session: SessionDep, rag: RagClientDep
+) -> ConversationSummary:
+    """Start a conversation pinned to a ready snapshot; every answer in it uses that one."""
+    snapshot = await forward(rag.get_snapshot(body.dataset_id))
+    if snapshot.status != SnapshotStatus.READY:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Snapshot is {snapshot.status}.")
+    conversation = Conversation(id=uuid4(), dataset_id=body.dataset_id)
+    session.add(conversation)
+    await session.commit()
+    await session.refresh(conversation)
+    return ConversationSummary(
+        conversation_id=conversation.id,
+        dataset_id=conversation.dataset_id,
+        created_at=conversation.created_at,
+    )
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages",
+    response_class=StreamingResponse,
+    responses={200: {"model": AnswerEvent, "description": STREAM_DESCRIPTION}},
+)
+async def ask(
+    conversation_id: UUID,
+    body: AskRequest,
+    request: Request,
+    session: SessionDep,
+    rag: RagClientDep,
+) -> StreamingResponse:
+    """Ask a question. It is stored at once; the answer streams back and its outcome
+    (completed, interrupted or failed) is stored when the stream ends."""
+    conversation = await session.get(Conversation, conversation_id)
+    if conversation is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such conversation.")
+    trace_id = uuid4().hex
+    message = Message(
+        id=uuid4(),
+        conversation_id=conversation.id,
+        interaction_type="question",
+        question=body.question,
+        status="streaming",
+        trace_id=trace_id,
+        asked_at=datetime.now(UTC),
+    )
+    session.add(message)
+    await session.commit()
+
+    recorder = AnswerRecorder(
+        request.app.state.sessionmaker, message.id, conversation.id, trace_id, message.asked_at
+    )
+    try:
+        stream = await rag.answer(
+            AnswerRequest(dataset_id=conversation.dataset_id, question=body.question), trace_id
+        )
+    except RagRejectedError as exc:
+        recorder.fail(exc.detail)
+        await recorder.record()
+        raise HTTPException(exc.status_code, exc.detail) from exc
+    except RagUnavailableError as exc:
+        recorder.fail("The RAG service is unavailable.")
+        await recorder.record()
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The RAG service is unavailable.") from exc
+
+    opening = MessageEvent(
+        conversation_id=conversation.id, message_id=message.id, trace_id=trace_id
+    )
+    return StreamingResponse(
+        relay(stream, recorder, opening), media_type="text/event-stream", headers=SSE_HEADERS
+    )
+
+
+@router.get("/passages/{passage_id}")
+async def get_passage(passage_id: UUID, rag: RagClientDep) -> SavedPassage:
+    """A cited passage as saved in its snapshot: text, page title, section, collection date."""
+    return await forward(rag.get_passage(passage_id))

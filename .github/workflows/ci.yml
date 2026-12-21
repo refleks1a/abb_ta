@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RAG_TEST_DATABASE_URL: postgresql+asyncpg://rag_svc:rag_local@127.0.0.1:5433/abb_test
+      APP_TEST_DATABASE_URL: postgresql+asyncpg://app_svc:app_local@127.0.0.1:5433/abb_test
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7

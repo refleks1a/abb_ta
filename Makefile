@@ -1,6 +1,7 @@
 .PHONY: up down reset logs check test test-unit types frontend-check
 
 RAG_TEST_DATABASE_URL ?= postgresql+asyncpg://rag_svc:rag_local@127.0.0.1:5433/abb_test
+APP_TEST_DATABASE_URL ?= postgresql+asyncpg://app_svc:app_local@127.0.0.1:5433/abb_test
 
 up:            ## Build and start db, rag, api; wait until all are healthy
 	docker compose up -d --build --wait
@@ -20,7 +21,7 @@ check:         ## Format check, lint, strict types for all Python packages
 	uv run mypy
 
 test:          ## Unit and integration tests (needs `docker compose up -d --wait db`)
-	RAG_TEST_DATABASE_URL=$(RAG_TEST_DATABASE_URL) uv run pytest
+	RAG_TEST_DATABASE_URL=$(RAG_TEST_DATABASE_URL) APP_TEST_DATABASE_URL=$(APP_TEST_DATABASE_URL) uv run pytest
 
 test-unit:     ## Tests that need no database
 	uv run pytest -m "not integration"
