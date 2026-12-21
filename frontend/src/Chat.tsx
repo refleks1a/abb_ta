@@ -4,9 +4,12 @@ import {
   askQuestion,
   createConversation,
   type ConversationSummary,
+  type Guardrail,
+  type Redaction,
   type SavedPassage,
   type Source,
 } from './api/client'
+import { SourcePanel } from './SourcePanel'
 
 type Stage = 'searching' | 'writing' | 'done' | 'stopped' | 'failed'
 
@@ -18,8 +21,14 @@ type Turn = {
   sources: Source[]
   cited: string[]
   answerFound: boolean | null
+  /** What the API removed from the question before storing or sending it. */
+  redactions: Redaction[]
+  /** The guardrail that replaced the reply, if one did. */
+  guardrail: Guardrail | null
   error?: string
 }
+
+const REMOVED: Record<Redaction, string> = { card_number: 'a card number', iban: 'an IBAN' }
 
 const CITATION = /(\[\d{1,3}(?:\s*[,;]\s*\d{1,3})*\])/
 
@@ -56,7 +65,17 @@ export function Chat({
     setQuestion('')
     setTurns((all) => [
       ...all,
-      { key, question: text, answer: '', stage: 'searching', sources: [], cited: [], answerFound: null },
+      {
+        key,
+        question: text,
+        answer: '',
+        stage: 'searching',
+        sources: [],
+        cited: [],
+        answerFound: null,
+        redactions: [],
+        guardrail: null,
+      },
     ])
     const abort = new AbortController()
     controller.current = abort
@@ -67,14 +86,20 @@ export function Chat({
         current.conversation_id,
         text,
         {
+          // The question as stored: card numbers and IBANs are already removed.
+          message: (message) =>
+            update(key, () => ({ question: message.question, redactions: message.redactions ?? [] })),
           status: ({ stage }) => update(key, () => ({ stage })),
           sources: ({ sources }) => update(key, () => ({ sources })),
           delta: ({ text: piece }) => update(key, (turn) => ({ answer: turn.answer + piece })),
+          // A guardrail's fixed sentence replaces whatever was streamed.
           done: (done) =>
-            update(key, () => ({
+            update(key, (turn) => ({
               stage: 'done',
               cited: done.cited_passage_ids,
               answerFound: done.answer_found,
+              guardrail: done.guardrail ?? null,
+              answer: done.replacement ?? turn.answer,
             })),
           error: ({ message }) => update(key, () => ({ stage: 'failed', error: message })),
         },
@@ -166,6 +191,12 @@ function TurnView({ turn, onOpen }: { turn: Turn; onOpen: (passage: SavedPassage
   return (
     <article className="turn">
       <p className="question">{turn.question}</p>
+      {turn.redactions.length > 0 && (
+        <p className="note warn" role="status">
+          Removed {turn.redactions.map((kind) => REMOVED[kind]).join(' and ')} before saving or
+          sending your question. Never share card details or account numbers here.
+        </p>
+      )}
       <div className="answer" aria-live="polite">
         {turn.answer ? <AnswerText text={turn.answer} sources={byNumber} onOpen={onOpen} /> : null}
         {turn.stage === 'searching' && <span className="muted">Searching the saved pages…</span>}
@@ -173,8 +204,11 @@ function TurnView({ turn, onOpen }: { turn: Turn; onOpen: (passage: SavedPassage
       </div>
       {turn.stage === 'stopped' && <p className="note">Stopped. The partial answer is saved as interrupted.</p>}
       {turn.stage === 'failed' && <p className="note error">{turn.error ?? 'The answer failed.'}</p>}
-      {turn.stage === 'done' && turn.answerFound === false && (
-        <p className="note">No source in the uploaded data supports an answer.</p>
+      {turn.stage === 'done' && turn.guardrail === 'no_source' && (
+        <p className="note">The reply cited no saved page, so a fixed sentence replaced it.</p>
+      )}
+      {turn.stage === 'done' && turn.guardrail === 'moderation' && (
+        <p className="note">Declined by the content check; the question was not answered.</p>
       )}
       {cited.length > 0 && (
         <ul className="sources">
@@ -222,41 +256,6 @@ function AnswerText({
         })
       })}
     </p>
-  )
-}
-
-function SourcePanel({ passage, onClose }: { passage: SavedPassage | null; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    if (passage && !element.open) element.showModal()
-    if (!passage && element.open) element.close()
-  }, [passage])
-  return (
-    <dialog ref={dialog} className="source" onClose={onClose}>
-      {passage && (
-        <>
-          <h3>{passage.page_title}</h3>
-          {passage.heading_path.length > 0 && (
-            <p className="muted">{passage.heading_path.join(' › ')}</p>
-          )}
-          <blockquote>{passage.text}</blockquote>
-          <p className="muted small">
-            Saved text, collected {new Date(passage.collected_at).toLocaleDateString()} ·{' '}
-            {passage.language}. The live page may have changed since.
-          </p>
-          <div className="actions">
-            <a href={passage.page_url} target="_blank" rel="noreferrer">
-              Open the live page
-            </a>
-            <button type="button" className="quiet" onClick={onClose}>
-              Close
-            </button>
-          </div>
-        </>
-      )}
-    </dialog>
   )
 }
 

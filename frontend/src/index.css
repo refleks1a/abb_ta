@@ -5,6 +5,7 @@
   --muted: color-mix(in srgb, currentColor 60%, transparent);
   --ok: #1a7f37;
   --error: #cf222e;
+  --warn: #bf8700;
 }
 
 body {
@@ -153,12 +154,13 @@ button:disabled {
   border-left: 3px solid color-mix(in srgb, currentColor 20%, transparent);
 }
 
-/* Chart colors: categorical slots 1–4, chosen separately for light and dark surfaces. */
+/* Chart colors: categorical slots 1–5, chosen separately for light and dark surfaces. */
 :root {
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
   --series-4: #f2a600;
+  --series-5: #ee7fac;
   --grid: #e7e7e7;
   --axis: #c2c2c2;
   --hover: color-mix(in srgb, currentColor 6%, transparent);
@@ -171,6 +173,7 @@ button:disabled {
     --series-2: #e76624;
     --series-3: #00a888;
     --series-4: #d28e05;
+    --series-5: #e24d8b;
     --grid: #303030;
     --axis: #474747;
   }
@@ -215,6 +218,13 @@ button:disabled {
 
 .note.error {
   color: var(--error);
+}
+
+.note.warn {
+  color: inherit;
+  padding: 0.35rem 0.6rem;
+  border-left: 3px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
 }
 
 .sources {
@@ -407,4 +417,113 @@ dialog.source .actions {
 
 .table-view th:first-child {
   text-align: left;
+}
+
+/* Recent questions */
+.recent {
+  margin-top: 1.75rem;
+}
+
+.recent h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0 0 0.6rem;
+}
+
+.filters button {
+  padding: 0.2rem 0.65rem;
+  font-size: 0.8rem;
+  border-radius: 1rem;
+}
+
+.filters button[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  font-weight: 600;
+}
+
+.recent .scroll {
+  overflow-x: auto;
+}
+
+.recent table {
+  width: 100%;
+  min-width: 36rem;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.85rem;
+}
+
+.recent th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.recent th,
+.recent td {
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--hairline);
+  vertical-align: top;
+}
+
+.recent th:nth-child(1) {
+  width: 6.5rem;
+}
+
+.recent th:nth-child(3) {
+  width: 7rem;
+}
+
+.recent th:nth-child(4) {
+  width: 4.5rem;
+}
+
+.recent td.clip {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.recent td.clip button.link {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: inherit;
+}
+
+.recent td.time,
+.recent td.number {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recent tr.open td {
+  border-bottom: none;
+}
+
+.recent tr.detail td {
+  background: color-mix(in srgb, currentColor 3%, transparent);
+}
+
+.outcome {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.recent-detail .question {
+  font-size: 0.9rem;
+}
+
+.recent .more {
+  margin-top: 0.6rem;
 }

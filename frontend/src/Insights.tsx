@@ -10,6 +10,8 @@ import {
   YAxis,
 } from 'recharts'
 import { fetchInteractions, type InteractionStats } from './api/client'
+import { OUTCOMES } from './outcomes'
+import { RecentQuestions } from './RecentQuestions'
 
 type Bucket = 'hour' | 'day'
 
@@ -23,13 +25,12 @@ const VIEWS = {
 const RECHECK_MS = 1500
 const RECHECKS = 20
 
-/** Outcomes in stack order (bottom first). Colors are categorical slots 1–4, in order. */
-const SERIES = [
-  { key: 'answered', label: 'Answered with a source', color: 'var(--series-1)' },
-  { key: 'notFound', label: 'Not found in the data', color: 'var(--series-2)' },
-  { key: 'stopped', label: 'Stopped by the user', color: 'var(--series-3)' },
-  { key: 'failed', label: 'Failed', color: 'var(--series-4)' },
-] as const
+/** Drawn outcomes in stack order (bottom first), which is also their color-slot order. */
+const SERIES = (['answered', 'not_found', 'stopped', 'failed', 'declined'] as const).map((key) => ({
+  key,
+  label: OUTCOMES[key].label,
+  color: OUTCOMES[key].color ?? undefined,
+}))
 type SeriesKey = (typeof SERIES)[number]['key']
 type Row = Record<SeriesKey, number> & {
   tick: string
@@ -82,7 +83,7 @@ export function Insights({ version }: { version: number }) {
   if (result.error) return <p className="error">{result.error}</p>
   if (!result.stats) return <p className="muted">Loading interactions…</p>
   const { totals } = result.stats
-  const answered = totals.completed - totals.not_found
+  const answered = totals.completed - totals.not_found - totals.declined
   return (
     <div className="insights">
       <dl className="tiles">
@@ -210,6 +211,9 @@ export function Insights({ version }: { version: number }) {
           </details>
         </>
       )}
+
+      {/* Both counters only grow, so their sum changes whenever either does. */}
+      <RecentQuestions refresh={version + recheck} />
     </div>
   )
 }
@@ -302,10 +306,11 @@ function toRows(stats: InteractionStats): Row[] {
   const label = stats.bucket === 'day' ? DAY : DAY_HOUR
   return stats.buckets.map((bucket) => {
     const values: Record<SeriesKey, number> = {
-      answered: bucket.completed - bucket.not_found,
-      notFound: bucket.not_found,
+      answered: bucket.completed - bucket.not_found - bucket.declined,
+      not_found: bucket.not_found,
       stopped: bucket.interrupted,
       failed: bucket.failed,
+      declined: bucket.declined,
     }
     const top = [...SERIES].reverse().find((series) => values[series.key] > 0)?.key ?? null
     const start = new Date(bucket.start)

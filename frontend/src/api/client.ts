@@ -10,6 +10,11 @@ export type SavedPassage = components['schemas']['SavedPassage']
 export type Source = components['schemas']['Source']
 export type InteractionStats = components['schemas']['InteractionStats']
 export type InteractionBucket = components['schemas']['InteractionBucket']
+export type Guardrail = components['schemas']['Guardrail']
+export type Redaction = components['schemas']['Redaction']
+export type Outcome = components['schemas']['Outcome']
+export type RecentQuestion = components['schemas']['RecentQuestion']
+export type RecentQuestions = components['schemas']['RecentQuestions']
 
 /** Events of an answer stream, by SSE event name (see `abb_contracts.chat`). */
 export type AnswerEvents = {
@@ -143,3 +148,11 @@ export const fetchInteractions = (bucket: 'hour' | 'day', timeZone: string, days
   request<InteractionStats>(
     `/api/analytics/interactions?${new URLSearchParams({ bucket, tz: timeZone, days: String(days) })}`,
   )
+
+/** Stored questions, newest first; `before` is the previous page's `next_before`. */
+export function fetchRecentQuestions(outcomes: Outcome[], before?: string, limit = 10) {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (before) params.set('before', before)
+  for (const outcome of outcomes) params.append('outcome', outcome)
+  return request<RecentQuestions>(`/api/messages?${params}`)
+}

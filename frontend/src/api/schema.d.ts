@@ -139,8 +139,9 @@ export interface paths {
         put?: never;
         /**
          * Ask
-         * @description Ask a question. It is stored at once; the answer streams back and its outcome
-         *     (completed, interrupted or failed) is stored when the stream ends.
+         * @description Ask a question. Card numbers and IBANs are removed from it first; it is then stored
+         *     at once, the answer streams back, and its outcome (completed, interrupted or failed) is
+         *     stored when the stream ends.
          */
         post: operations["ask_api_conversations__conversation_id__messages_post"];
         delete?: never;
@@ -191,6 +192,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Recent Questions
+         * @description Stored questions and answers, newest first, one page at a time: an operator's view
+         *     of every interaction.
+         */
+        get: operations["recent_questions_api_messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -224,6 +246,11 @@ export interface components {
              * @description From the start of generation to the first answer text
              */
             first_text_ms: number | null;
+            /**
+             * Moderation Ms
+             * @description The moderation check, run alongside retrieval
+             */
+            moderation_ms?: number | null;
         };
         /**
          * AskRequest
@@ -277,7 +304,8 @@ export interface components {
         /**
          * DoneEvent
          * @description The answer is complete. `cited_passage_ids` are the valid citations, in order of first
-         *     use; `answer_found` is false when the answer cited no source.
+         *     use; `answer_found` is false when the answer cited no source. When a guardrail fired,
+         *     `replacement` is the text to show instead of the streamed text.
          */
         DoneEvent: {
             /** Cited Passage Ids */
@@ -290,12 +318,22 @@ export interface components {
             prompt_version: string;
             usage: components["schemas"]["TokenUsage"] | null;
             timings: components["schemas"]["AnswerTimings"];
+            guardrail?: components["schemas"]["Guardrail"] | null;
+            /** Replacement */
+            replacement?: string | null;
         };
         /** ErrorEvent */
         ErrorEvent: {
             /** Message */
             message: string;
         };
+        /**
+         * Guardrail
+         * @description A check that changed the reply. `moderation`: the question was flagged and declined
+         *     without an answer. `no_source`: the answer cited no source and was replaced.
+         * @enum {string}
+         */
+        Guardrail: "moderation" | "no_source";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -315,6 +353,8 @@ export interface components {
             in_progress: number;
             /** Not Found */
             not_found: number;
+            /** Declined */
+            declined: number;
             /** Median First Text Ms */
             median_first_text_ms: number | null;
             /**
@@ -325,8 +365,9 @@ export interface components {
         };
         /**
          * InteractionCounts
-         * @description Questions by outcome. `not_found` counts completed answers that cited no source;
-         *     `in_progress` counts answers still streaming.
+         * @description Questions by outcome. `completed` includes `not_found` (completed answers that cited
+         *     no source) and `declined` (questions refused by the moderation check); `in_progress`
+         *     counts answers still streaming.
          */
         InteractionCounts: {
             /** Total */
@@ -341,6 +382,8 @@ export interface components {
             in_progress: number;
             /** Not Found */
             not_found: number;
+            /** Declined */
+            declined: number;
             /** Median First Text Ms */
             median_first_text_ms: number | null;
         };
@@ -364,7 +407,8 @@ export interface components {
         };
         /**
          * MessageEvent
-         * @description First event from the API: where the question and its answer are stored.
+         * @description First event from the API: where the question and its answer are stored, and the
+         *     question as stored, with any card numbers or IBANs removed.
          */
         MessageEvent: {
             /**
@@ -379,6 +423,10 @@ export interface components {
             message_id: string;
             /** Trace Id */
             trace_id: string;
+            /** Question */
+            question: string;
+            /** Redactions */
+            redactions?: components["schemas"]["Redaction"][];
         };
         /**
          * NewConversation
@@ -391,6 +439,12 @@ export interface components {
              */
             dataset_id: string;
         };
+        /**
+         * Outcome
+         * @description What became of a question, as the table and its filters name it.
+         * @enum {string}
+         */
+        Outcome: "answered" | "not_found" | "declined" | "stopped" | "failed" | "in_progress";
         /**
          * PassageType
          * @enum {string}
@@ -410,6 +464,53 @@ export interface components {
             /** Checks */
             checks: components["schemas"]["DependencyCheck"][];
         };
+        /** RecentQuestion */
+        RecentQuestion: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Asked At
+             * Format: date-time
+             */
+            asked_at: string;
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string;
+            outcome: components["schemas"]["Outcome"];
+            /** First Text Ms */
+            first_text_ms: number | null;
+            /** Cited Passage Ids */
+            cited_passage_ids: string[];
+            /** Redactions */
+            redactions: components["schemas"]["Redaction"][];
+            /** Error */
+            error: string | null;
+        };
+        /**
+         * RecentQuestions
+         * @description Newest first. Pass `next_before` as `before` for the next page; null on the last.
+         */
+        RecentQuestions: {
+            /** Questions */
+            questions: components["schemas"]["RecentQuestion"][];
+            /** Next Before */
+            next_before: string | null;
+        };
+        /**
+         * Redaction
+         * @description Sensitive data the API removed from a question before storing or sending it.
+         * @enum {string}
+         */
+        Redaction: "card_number" | "iban";
         /**
          * SavedPassage
          * @description A passage as saved in its snapshot: what a citation opens.
@@ -917,6 +1018,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InteractionStats"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recent_questions_api_messages_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description `next_before` of the previous page */
+                before?: string | null;
+                /** @description Keep only these outcomes */
+                outcome?: components["schemas"]["Outcome"][] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecentQuestions"];
                 };
             };
             /** @description Validation Error */
