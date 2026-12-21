@@ -48,7 +48,8 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
   - take the browser's geolocation or a named area resolved from the bank's own addresses and metro stations;
   - filter by kind and feature, then rank by distance;
   - cite the service-network page.
-- Expand the evaluation set toward 30 labeled cases, including Azerbaijani and English questions, similar names, missing facts, and ambiguous follow-ups. Reserve a subset for the final check.
+- Remove exact duplicate passages from the candidates, keeping the copy in the question's language. 2,045 of 19,502 passages (10.5%) repeat another passage's text; 1,242 of them are Azerbaijani text served again under English or Russian URLs.
+- Expand the evaluation set toward 30 labeled cases, including Azerbaijani and English questions, similar names, missing facts, and ambiguous follow-ups. Reserve a subset for the final check. Include the two misses found in the Day 3 review: "ABB-nin SWIFT kodu nədir?" and "ABB-nin baş ofisi harada yerləşir?". Both are answered on the Rekvizitlər page, which dense search does not rank in its top 8.
 
 - [ ] **Acceptance check.** Ask about one card, follow up without naming it, then compare two cards. Inspect evidence for both products and verify that a missing fee is displayed as unknown. Repeat an ambiguous follow-up and confirm that the app asks which card the user means. Ask for the nearest cash-in ATM to a named district and to a shared location, and check the distances.
 

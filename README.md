@@ -63,6 +63,10 @@ about $0.0002.
 | `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |
 | `GET /api/analytics/interactions` | Questions per `hour` or `day` in time zone `tz` over the last `days`, by outcome |
 
+The brief asks for a Docker image and for microservices, so each service has its own image:
+`api` (which also serves the React build) and `rag`. Compose starts both with Postgres
+(`pgvector/pgvector:pg17`) in one command.
+
 The database is published on `127.0.0.1:5433` so it doesn't clash with a local
 Postgres on 5432. The RAG service has no host port. As on Cloud Run, only the API can
 reach it.

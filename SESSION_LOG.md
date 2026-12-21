@@ -2,6 +2,15 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-21 — Review of Day 3: seven fixes; the brief is met, with three deliberate readings
+
+- **Resume here.** Day 4, as in the entry below. The roadmap now adds duplicate removal and two retrieval misses to it.
+- **Work completed.** Seven fixes, listed in the decision log entry "Review of Day 3". Tests: 107 (8 new).
+- **Results.** Every bad upload, invalid request, off-topic and injected question, and outage gives a clear outcome. See the decision log for each case.
+- **Open items.**
+  - **Retrieval misses:** SWIFT code and head office (Day 4).
+  - **Test questions in the local database:** the review's test questions (about 25, many failed or not found by design) are in the local database and show in the chart. A fresh deployment starts empty.
+
 ## 2026-12-21 — Day 3 passed; questions are answered from the snapshot, recorded and charted
 
 - **Resume here.** Day 4 (see the roadmap), together with the cross-language plan: per-language candidate pools, hybrid search, question rewriting for follow-ups. Snapshot `87e0ee80…` is still the one in use.

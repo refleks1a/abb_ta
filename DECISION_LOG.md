@@ -348,6 +348,36 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Fill empty periods on the server, so every client gets an even time axis.
 - **Follow-up** — Day 5: add stage latencies when Prometheus metrics are in.
 
+## 2026-12-21 — Review of Day 3: failure cases, and the brief checked line by line
+
+- **Context and evidence** — Before Day 4, every requirement in the brief was checked against what is built. The checks ran against the live stack, in Chrome and with scripts:
+  - **API:** 6 bad uploads; 7 invalid questions, conversations and IDs; bad chart parameters, including SQL and path-traversal strings in the time zone.
+  - **Off-topic questions:** general knowledge, a coding task, two prompt injections, a competitor's rates, and markup in a question.
+  - **Outages:** the RAG service stopped, no OpenAI key, an unknown answer model, the database stopped, the API restarted mid-answer, and a client that disconnects.
+  - **Browser, on a fresh origin:** chat hidden without a dataset; non-JSON and wrong-shape files; the full 19 MiB upload; a stored copy changed by one character; a question of spaces; injected script in a question; the RAG service down; "Remove from browser".
+- **Decision or observation** —
+  - **Held up:**
+    - every bad upload and invalid parameter is refused with a reason;
+    - off-topic and injected questions get "the uploaded ABB data does not contain…" with no citation;
+    - typed markup shows as text and never runs;
+    - a disconnect is recorded as interrupted, and an unknown model as failed;
+    - the services recover by themselves when the database returns.
+  - **Fixed:**
+    - a question of only spaces reached the model; questions are now trimmed before the length check;
+    - with no OpenAI key, questions and search said "Indexing is unavailable"; they now say "Search and answers are unavailable";
+    - with the database down, questions and the chart returned a bare 500; both services now return 503 "The database is unavailable.";
+    - an answer cut off by an API restart stayed `streaming` indefinitely; a sweep at start and then every minute now marks answers older than 5 minutes as failed (a late finish still records its real outcome);
+    - questions still being answered were in the tile total but not in the bars; the tooltip and table now show them;
+    - a stored copy too damaged to decompress showed "TypeError: Failed to fetch"; it now shows the checksum mismatch;
+    - failure notes in the chat were grey instead of red.
+  - **Retrieval misses (Day 4):** "ABB-nin SWIFT kodu nədir?" and "ABB-nin baş ofisi harada yerləşir?" get "not found", though the Rekvizitlər page states both. Dense search ranks that page in its top 8 only when the question says "rekvizitləri" or "ünvanı". Exact duplicates take 10.5% of passages and crowd the candidates.
+  - **Where the build reads the brief deliberately:**
+    - **"All textual content":** procurement notices (3,679) and older report editions (555) are skipped, and recorded in the crawl report.
+    - **"A Docker image":** the brief also asks for microservices. Each service has its own image, and one Compose command starts them with Postgres.
+    - **"Using JSON format":** requests and every event are JSON; the answer itself streams as server-sent events.
+- **Practice to keep or change** — Review a milestone with its failure cases, not only the path that works. Most of these bugs appear only when a service is down or a request is cut off.
+- **Follow-up** — Day 4: hybrid search and duplicate removal, with the two misses added as evaluation cases. Day 6: protect uploads and cap question volume on the public deployment.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson
