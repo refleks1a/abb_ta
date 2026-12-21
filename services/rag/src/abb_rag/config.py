@@ -20,6 +20,21 @@ class Settings(BaseSettings):
         default="gpt-6-luna", description="OpenAI chat model that writes answers"
     )
     answer_passages: int = Field(default=8, ge=1, le=20, description="Passages sent per answer")
+    search_candidates_per_language: int = Field(
+        default=40, ge=1, le=100, description="Dense and keyword candidates per language"
+    )
+    search_other_language_weight: float = Field(
+        default=0.5,
+        ge=0,
+        le=1,
+        description="Fusion weight of candidates in other languages than the question's",
+    )
+    search_sibling_hits: int = Field(
+        default=2,
+        ge=0,
+        le=8,
+        description="Top non-Azerbaijani hits whose Azerbaijani version joins the results",
+    )
     answer_max_output_tokens: int = Field(
         default=1000, description="Cap on answer tokens, including any reasoning tokens"
     )

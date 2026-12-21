@@ -52,7 +52,8 @@ def test_prompt_numbers_sources_with_their_place_and_date() -> None:
     ("text", "language"),
     [
         ("Kredit kartında komissiya nə qədərdir?", "az"),
-        ("SWIFT kodu nedir?", "en"),  # Azerbaijani without its letters reads as English
+        ("SWIFT kodu nedir?", "az"),  # Azerbaijani without its letters, by its words
+        ("What is the SWIFT code?", "en"),
         ("What is the fee?", "en"),
         ("Какая комиссия по карте?", "ru"),
         ("Комиссия по TamKart Classic Visa: 2,5%", "ru"),  # Latin product names, still Russian

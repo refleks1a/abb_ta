@@ -1,5 +1,6 @@
 """Snapshots and search, owned by the RAG service. The API validates and forwards."""
 
+import logging
 from collections.abc import Awaitable
 from uuid import UUID
 
@@ -7,6 +8,8 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
 from abb_contracts.snapshots import SearchRequest, SearchResponse, SnapshotList, SnapshotSummary
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["snapshots"])
 
@@ -58,7 +61,8 @@ async def get_snapshot(dataset_id: UUID, rag: RagClientDep) -> SnapshotSummary:
 
 @router.post("/search")
 async def search(body: SearchRequest, rag: RagClientDep) -> SearchResponse:
-    """Dense passage search over a snapshot (the default one when none is given)."""
+    """Passage search over a snapshot (the default one when none is given): hybrid by
+    default, or dense only with `mode: dense`."""
     return await forward(rag.search(body))
 
 
@@ -69,4 +73,5 @@ async def forward[T](call: Awaitable[T]) -> T:
     except RagRejectedError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
     except RagUnavailableError as exc:
+        log.warning("RAG service unavailable", extra={"fields": {"error": str(exc)}})
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The RAG service is unavailable.") from exc

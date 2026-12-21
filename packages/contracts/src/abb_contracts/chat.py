@@ -40,14 +40,19 @@ class Source(SavedPassage):
     """A passage given to the answer model, numbered as the model cites it: [1], [2], …"""
 
     number: Annotated[int, Field(ge=1)]
-    score: Annotated[float, Field(description="Cosine similarity, higher is closer")]
+    score: Annotated[
+        float,
+        Field(description="Higher is closer: cosine similarity (dense) or fused rank (hybrid)"),
+    ]
 
 
 class AnswerRequest(Contract):
-    """API → RAG: answer one question from one snapshot."""
+    """API → RAG: answer one question from one snapshot. `safety_identifier` is a hash
+    that names the asker to OpenAI, so misuse is attributed to them, not to the bank."""
 
     dataset_id: UUID
     question: Question
+    safety_identifier: Annotated[str, Field(max_length=64)] | None = None
 
 
 class AnswerStage(StrEnum):

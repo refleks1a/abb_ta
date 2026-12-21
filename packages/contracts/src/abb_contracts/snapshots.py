@@ -55,17 +55,29 @@ class PassageType(StrEnum):
     SERVICE_POINT = "service_point"
 
 
+class SearchMode(StrEnum):
+    """`dense`: embedding similarity only (the first baseline). `hybrid`: embedding and
+    keyword search per language, fused by rank, with duplicates removed."""
+
+    DENSE = "dense"
+    HYBRID = "hybrid"
+
+
 class SearchRequest(Contract):
-    """Dense retrieval over one snapshot; the default snapshot when `dataset_id` is absent."""
+    """Passage search over one snapshot; the default snapshot when `dataset_id` is absent."""
 
     query: Annotated[str, Field(min_length=1, max_length=2000)]
     dataset_id: UUID | None = None
     limit: Annotated[int, Field(ge=1, le=50)] = 10
+    mode: SearchMode = SearchMode.HYBRID
 
 
 class SearchHit(Contract):
     passage_id: UUID
-    score: Annotated[float, Field(description="Cosine similarity, higher is closer")]
+    score: Annotated[
+        float,
+        Field(description="Higher is closer: cosine similarity (dense) or fused rank (hybrid)"),
+    ]
     passage_type: PassageType
     heading_path: list[str]
     text: str
@@ -78,5 +90,6 @@ class SearchHit(Contract):
 class SearchResponse(Contract):
     dataset_id: UUID
     query: str
+    mode: SearchMode
     embedding_model: str
     hits: list[SearchHit]

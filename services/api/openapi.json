@@ -159,7 +159,7 @@
           "snapshots"
         ],
         "summary": "Search",
-        "description": "Dense passage search over a snapshot (the default one when none is given).",
+        "description": "Passage search over a snapshot (the default one when none is given): hybrid by\ndefault, or dense only with `mode: dense`.",
         "operationId": "search_api_search_post",
         "requestBody": {
           "content": {
@@ -1265,7 +1265,7 @@
           "score": {
             "type": "number",
             "title": "Score",
-            "description": "Cosine similarity, higher is closer"
+            "description": "Higher is closer: cosine similarity (dense) or fused rank (hybrid)"
           },
           "passage_type": {
             "$ref": "#/components/schemas/PassageType"
@@ -1314,6 +1314,15 @@
         ],
         "title": "SearchHit"
       },
+      "SearchMode": {
+        "type": "string",
+        "enum": [
+          "dense",
+          "hybrid"
+        ],
+        "title": "SearchMode",
+        "description": "`dense`: embedding similarity only (the first baseline). `hybrid`: embedding and\nkeyword search per language, fused by rank, with duplicates removed."
+      },
       "SearchRequest": {
         "properties": {
           "query": {
@@ -1340,6 +1349,10 @@
             "minimum": 1.0,
             "title": "Limit",
             "default": 10
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode",
+            "default": "hybrid"
           }
         },
         "additionalProperties": false,
@@ -1348,7 +1361,7 @@
           "query"
         ],
         "title": "SearchRequest",
-        "description": "Dense retrieval over one snapshot; the default snapshot when `dataset_id` is absent."
+        "description": "Passage search over one snapshot; the default snapshot when `dataset_id` is absent."
       },
       "SearchResponse": {
         "properties": {
@@ -1360,6 +1373,9 @@
           "query": {
             "type": "string",
             "title": "Query"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SearchMode"
           },
           "embedding_model": {
             "type": "string",
@@ -1378,6 +1394,7 @@
         "required": [
           "dataset_id",
           "query",
+          "mode",
           "embedding_model",
           "hits"
         ],
@@ -1579,7 +1596,7 @@
           "score": {
             "type": "number",
             "title": "Score",
-            "description": "Cosine similarity, higher is closer"
+            "description": "Higher is closer: cosine similarity (dense) or fused rank (hybrid)"
           }
         },
         "additionalProperties": false,

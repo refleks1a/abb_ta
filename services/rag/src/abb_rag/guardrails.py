@@ -6,6 +6,7 @@ reach the reader as fact.
 """
 
 import logging
+import re
 from typing import Literal, Protocol
 
 import openai
@@ -18,6 +19,16 @@ Language = Literal["az", "en", "ru"]
 # Letters Azerbaijani has and English does not. People often type Azerbaijani without them,
 # so they prove Azerbaijani but their absence does not prove English.
 _AZERBAIJANI = set("əğıışçöüƏĞİŞÇÖÜ")
+# Common words of Azerbaijani typed without its letters, which no English question uses.
+_AZERBAIJANI_WORDS = frozenset(
+    (
+        "nedir nece necedir hansi harada haradadir hardadir haqqinda ucun kimdir qeder varmi "
+        "bilerem edim olunur kredit kart karti kartin kartinda kartim faiz faizi komissiya "
+        "filial filiali bankomat hesab hesabi odenis kodu kodunu nomresi unvani deyin edin "
+        "gosterin sadalayin olar lazimdir zehmet"
+    ).split()
+)
+_WORDS = re.compile(r"[^\W\d_]+")
 
 NOT_FOUND: dict[Language, str] = {
     "az": "Yüklənmiş ABB məlumatlarında bu sualın cavabı tapılmadı. "
@@ -38,12 +49,15 @@ DECLINED: dict[Language, str] = {
 def language_of(text: str) -> Language:
     """Azerbaijani, English or Russian, by script. A quarter or more Cyrillic letters is
     Russian (Russian text often names products in Latin letters, and the others rarely use
-    Cyrillic at all); any letter only Azerbaijani uses is Azerbaijani; anything else English."""
+    Cyrillic at all); any letter or common word only Azerbaijani uses is Azerbaijani;
+    anything else English."""
     cyrillic = sum("а" <= char.lower() <= "я" or char in "ёЁ" for char in text)
     latin = sum((char.isascii() and char.isalpha()) or char in _AZERBAIJANI for char in text)
     if cyrillic and cyrillic * 4 >= cyrillic + latin:
         return "ru"
     if any(char in _AZERBAIJANI for char in text):
+        return "az"
+    if any(word in _AZERBAIJANI_WORDS for word in _WORDS.findall(text.lower())):
         return "az"
     return "en"
 

@@ -11,7 +11,7 @@ from abb_contracts.base import Contract
 from abb_contracts.chat import AnswerEvent, AnswerRequest, encode_event
 from abb_rag.answering import AnswerModel, answer_events
 from abb_rag.db import SessionDep
-from abb_rag.retrieval import ready_dataset
+from abb_rag.retrieval import HybridConfig, ready_dataset
 from abb_rag.routes.snapshots import EmbedderDep
 
 router = APIRouter(tags=["answer"])
@@ -59,6 +59,8 @@ async def answer(
         request.app.state.settings.answer_passages,
         trace_id,
         request.app.state.moderator,
+        HybridConfig.of(request.app.state.settings),
+        body.safety_identifier,
     )
     return StreamingResponse(_frames(events), media_type="text/event-stream", headers=SSE_HEADERS)
 

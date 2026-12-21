@@ -1,15 +1,56 @@
-"""Dense retrieval over one snapshot: exact cosine search (the first baseline)."""
+"""Retrieval over one snapshot.
 
+- `nearest`: dense only, exact cosine search (the first baseline, kept for comparison).
+- `hybrid`: the default. Dense and keyword search each rank passages within every
+  language (Azerbaijani, English, Russian), so an English question still reaches facts
+  that only the Azerbaijani pages state. The per-language lists are fused by reciprocal
+  rank, copies of the same text are reduced to one (the copy in the question's language),
+  and the Azerbaijani version of the top non-Azerbaijani hits joins the results, because
+  the Azerbaijani pages are the most complete.
+"""
+
+import math
+import operator
+import re
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import reduce
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, case, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from abb_contracts.chat import SavedPassage, Source
 from abb_contracts.snapshots import PassageType, SnapshotStatus
+from abb_rag.config import Settings
 from abb_rag.embeddings import Embedder
+from abb_rag.lexical import query_phrases, query_terms
 from abb_rag.models import Dataset, Page, Passage
+
+# The usual reciprocal-rank-fusion constant: rank 1 scores 1/61, rank 20 scores 1/80.
+RRF_K = 60
+SIBLING_LANGUAGE = "az"
+_LANGUAGE_PREFIX = re.compile(r"^(https?://[^/]+)/(?:en|ru)(?=/|$)")
+
+
+@dataclass(frozen=True)
+class HybridConfig:
+    """Tuned on the dev evaluation cases (see the decision log): every dev case is found
+    with 30 to 60 candidates and weights 0.25 to 0.5; the defaults sit inside that range."""
+
+    per_language: int = 40
+    other_language_weight: float = 0.5
+    sibling_hits: int = 2
+
+    @classmethod
+    def of(cls, settings: Settings) -> "HybridConfig":
+        return cls(
+            per_language=settings.search_candidates_per_language,
+            other_language_weight=settings.search_other_language_weight,
+            sibling_hits=settings.search_sibling_hits,
+        )
 
 
 async def ready_dataset(session: AsyncSession, dataset_id: UUID, embedder: Embedder) -> Dataset:
@@ -51,6 +92,200 @@ async def nearest(
         )
         for number, (passage, page, cosine_distance) in enumerate(rows, 1)
     ]
+
+
+async def hybrid(
+    session: AsyncSession,
+    dataset_id: UUID,
+    question: str,
+    vector: list[float],
+    limit: int,
+    language: str,
+    config: HybridConfig,
+) -> list[Source]:
+    """The `limit` best passages for `question` in `language`, plus up to
+    `config.sibling_hits` Azerbaijani versions of top hits, numbered from 1."""
+    ranked = [
+        *await _dense_ranks(session, dataset_id, vector, config.per_language),
+        *await _keyword_ranks(session, dataset_id, question, config.per_language),
+    ]
+    scores: dict[UUID, float] = defaultdict(float)
+    native: set[UUID] = set()
+    for passage_id, passage_language, rank in ranked:
+        weight = 1.0 if passage_language == language else config.other_language_weight
+        scores[passage_id] += weight / (RRF_K + rank)
+        if passage_language == language:
+            native.add(passage_id)
+    # Each language has its own first place; on a tie, the question's language goes first.
+    candidates = sorted(scores, key=lambda id_: (scores[id_], id_ in native), reverse=True)
+    candidates = candidates[: limit * 4]
+    rows = await _load(session, candidates)
+    chosen = _distinct([rows[id_] for id_ in candidates if id_ in rows], scores, language)
+    chosen = chosen[:limit]
+    chosen = await _with_siblings(session, dataset_id, chosen, config.sibling_hits)
+    return [
+        Source(**saved(passage, page).model_dump(), number=number, score=score)
+        for number, (passage, page, score) in enumerate(chosen, 1)
+    ]
+
+
+async def _dense_ranks(
+    session: AsyncSession, dataset_id: UUID, vector: list[float], per_language: int
+) -> list[tuple[UUID, str, int]]:
+    """Each language's `per_language` passages closest to `vector`, with their rank."""
+    inner = (
+        select(
+            Passage.id.label("id"),
+            Page.language.label("language"),
+            Passage.embedding.cosine_distance(vector).label("distance"),
+        )
+        .join(Page, Passage.page_id == Page.id)
+        .where(Passage.dataset_id == dataset_id)
+        .subquery()
+    )
+    rank = func.row_number().over(partition_by=inner.c.language, order_by=inner.c.distance)
+    ranked = select(inner.c.id, inner.c.language, rank.label("rank")).subquery()
+    rows = await session.execute(select(ranked).where(ranked.c.rank <= per_language))
+    return [(row.id, row.language, row.rank) for row in rows]
+
+
+async def _keyword_ranks(
+    session: AsyncSession, dataset_id: UUID, question: str, per_language: int
+) -> list[tuple[UUID, str, int]]:
+    """Each language's `per_language` best keyword matches, with their rank.
+
+    PostgreSQL's ranking ignores how common a word is. Each term's match is therefore
+    weighted by its rarity in this snapshot (the BM25 inverse document frequency), and
+    terms that match nothing are dropped. Adjacent question words matched as a phrase
+    count again, at the phrase's own rarity: "baş ofis" is in 46 passages, "baş" in 1,694.
+    """
+    terms, phrases = query_terms(question), query_phrases(question)
+    if not terms:
+        return []
+    texts = [*terms, *phrases]
+    queries = [func.to_tsquery("simple", text) for text in texts]
+    counts = [
+        select(func.count())
+        .where(Passage.dataset_id == dataset_id, Passage.lexical.bool_op("@@")(query))
+        .scalar_subquery()
+        for query in queries
+    ]
+    total = select(Dataset.passage_count).where(Dataset.id == dataset_id).scalar_subquery()
+    row = (await session.execute(select(total, *counts))).one()
+    passages, frequencies = int(row[0] or 0), [int(value) for value in row[1:]]
+    weighted = [
+        (text, query, math.log(1 + (passages - df + 0.5) / (df + 0.5)))
+        for text, query, df in zip(texts, queries, frequencies, strict=True)
+        if df > 0
+    ]
+    matched_terms = [text for text, _, _ in weighted if text in terms]
+    if not matched_terms:
+        return []
+    any_term = func.to_tsquery("simple", " | ".join(matched_terms))
+    # Normalization 1 divides by 1 + log(length), so long passages do not win by size.
+    # ts_rank does not check that a phrase's words are adjacent, so the match is tested.
+    parts: list[ColumnElement[float]] = [
+        func.ts_rank(Passage.lexical, query, 1) * weight
+        if text in terms
+        else case(
+            (Passage.lexical.bool_op("@@")(query), func.ts_rank(Passage.lexical, query, 1)),
+            else_=0.0,
+        )
+        * weight
+        for text, query, weight in weighted
+    ]
+    inner = (
+        select(
+            Passage.id.label("id"),
+            Page.language.label("language"),
+            reduce(operator.add, parts).label("score"),
+        )
+        .join(Page, Passage.page_id == Page.id)
+        .where(Passage.dataset_id == dataset_id, Passage.lexical.bool_op("@@")(any_term))
+        .subquery()
+    )
+    rank = func.row_number().over(partition_by=inner.c.language, order_by=inner.c.score.desc())
+    ranked = select(inner.c.id, inner.c.language, rank.label("rank")).subquery()
+    rows = await session.execute(select(ranked).where(ranked.c.rank <= per_language))
+    return [(row.id, row.language, row.rank) for row in rows]
+
+
+async def _load(session: AsyncSession, ids: Sequence[UUID]) -> dict[UUID, tuple[Passage, Page]]:
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(Passage, Page).join(Page, Passage.page_id == Page.id).where(Passage.id.in_(ids))
+    )
+    return {passage.id: (passage, page) for passage, page in rows}
+
+
+def _same_text(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def _distinct(
+    rows: list[tuple[Passage, Page]], scores: dict[UUID, float], language: str
+) -> list[tuple[Passage, Page, float]]:
+    """One passage per text, best first. 10% of passages repeat another's text, often
+    Azerbaijani text served again under an English or Russian address; the copy in the
+    question's language is kept, at the best score of its copies."""
+    groups: dict[str, list[tuple[Passage, Page]]] = {}
+    for passage, page in rows:
+        groups.setdefault(_same_text(passage.display_text), []).append((passage, page))
+    chosen = []
+    for copies in groups.values():
+        best = max(scores[passage.id] for passage, _ in copies)
+        passage, page = next(((p, pg) for p, pg in copies if pg.language == language), copies[0])
+        chosen.append((passage, page, best))
+    return sorted(chosen, key=lambda item: (item[2], item[1].language == language), reverse=True)
+
+
+def azerbaijani_url(url: str) -> str | None:
+    """The Azerbaijani address of an English or Russian page; None for an Azerbaijani one."""
+    swapped = _LANGUAGE_PREFIX.sub(r"\1", url)
+    return swapped if swapped != url else None
+
+
+async def _with_siblings(
+    session: AsyncSession,
+    dataset_id: UUID,
+    chosen: list[tuple[Passage, Page, float]],
+    hits: int,
+) -> list[tuple[Passage, Page, float]]:
+    """Insert, after each of the top `hits` non-Azerbaijani results, the passage at the
+    same position on the page's Azerbaijani version. Language versions of a page share
+    their structure, so the same position is the same section."""
+    wanted = {
+        (url, passage.position): index
+        for index, (passage, page, _) in enumerate(chosen)
+        if page.language != SIBLING_LANGUAGE and (url := azerbaijani_url(page.url))
+    }
+    wanted = dict(list(wanted.items())[:hits])
+    if not wanted:
+        return chosen
+    rows = await session.execute(
+        select(Passage, Page)
+        .join(Page, Passage.page_id == Page.id)
+        .where(
+            Passage.dataset_id == dataset_id,
+            Page.language == SIBLING_LANGUAGE,
+            tuple_(Page.url, Passage.position).in_(list(wanted)),
+        )
+    )
+    present = {passage.id for passage, _, _ in chosen}
+    texts = {_same_text(passage.display_text) for passage, _, _ in chosen}
+    after: dict[int, tuple[Passage, Page, float]] = {}
+    for passage, page in rows:
+        index = wanted[(page.url, passage.position)]
+        if passage.id in present or _same_text(passage.display_text) in texts:
+            continue
+        after[index] = (passage, page, chosen[index][2])
+    result: list[tuple[Passage, Page, float]] = []
+    for index, item in enumerate(chosen):
+        result.append(item)
+        if index in after:
+            result.append(after[index])
+    return result
 
 
 async def saved_passage(session: AsyncSession, passage_id: UUID) -> SavedPassage | None:

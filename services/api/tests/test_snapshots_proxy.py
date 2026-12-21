@@ -175,6 +175,7 @@ async def test_search_is_forwarded_and_validated(
         body = {
             "dataset_id": dataset_id,
             "query": "komissiya",
+            "mode": "hybrid",
             "embedding_model": "m",
             "hits": [hit],
         }
@@ -185,4 +186,4 @@ async def test_search_is_forwarded_and_validated(
 
     assert response.status_code == 200
     assert response.json()["hits"][0]["text"] == hit["text"]
-    assert sent == [{"query": "komissiya", "dataset_id": None, "limit": 5}]
+    assert sent == [{"query": "komissiya", "dataset_id": None, "limit": 5, "mode": "hybrid"}]

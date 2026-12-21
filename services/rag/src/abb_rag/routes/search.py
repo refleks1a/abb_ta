@@ -1,21 +1,24 @@
-"""Passage search over one snapshot (dense baseline), and saved passages by ID."""
+"""Passage search over one snapshot (hybrid, or dense for comparison), and saved passages."""
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 
 from abb_contracts.chat import SavedPassage
-from abb_contracts.snapshots import SearchHit, SearchRequest, SearchResponse
+from abb_contracts.snapshots import SearchHit, SearchMode, SearchRequest, SearchResponse
 from abb_rag.db import SessionDep
 from abb_rag.embeddings import EmbeddingError
-from abb_rag.retrieval import nearest, ready_dataset, saved_passage
+from abb_rag.guardrails import language_of
+from abb_rag.retrieval import HybridConfig, hybrid, nearest, ready_dataset, saved_passage
 from abb_rag.routes.snapshots import EmbedderDep, default_dataset
 
 router = APIRouter(tags=["search"])
 
 
 @router.post("/search")
-async def search(body: SearchRequest, session: SessionDep, embedder: EmbedderDep) -> SearchResponse:
+async def search(
+    body: SearchRequest, session: SessionDep, embedder: EmbedderDep, request: Request
+) -> SearchResponse:
     default = None if body.dataset_id else await default_dataset(session)
     dataset_id = body.dataset_id or (default.id if default else None)
     if dataset_id is None:
@@ -26,7 +29,14 @@ async def search(body: SearchRequest, session: SessionDep, embedder: EmbedderDep
     except EmbeddingError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
 
-    sources = await nearest(session, dataset.id, vector, body.limit)
+    if body.mode == SearchMode.DENSE:
+        sources = await nearest(session, dataset.id, vector, body.limit)
+    else:
+        config = HybridConfig.of(request.app.state.settings)
+        language = language_of(body.query)
+        sources = await hybrid(
+            session, dataset.id, body.query, vector, body.limit, language, config
+        )
     hits = [
         SearchHit(
             passage_id=source.passage_id,
@@ -42,7 +52,11 @@ async def search(body: SearchRequest, session: SessionDep, embedder: EmbedderDep
         for source in sources
     ]
     return SearchResponse(
-        dataset_id=dataset.id, query=body.query, embedding_model=embedder.model, hits=hits
+        dataset_id=dataset.id,
+        query=body.query,
+        mode=body.mode,
+        embedding_model=embedder.model,
+        hits=hits,
     )
 
 

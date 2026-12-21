@@ -5,6 +5,7 @@ the RAG service replaced by scripted SSE responses."""
 import asyncio
 import json
 import os
+import re
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -384,6 +385,10 @@ async def test_card_numbers_and_ibans_never_leave_the_api(ask: Callable[..., Any
     assert (opening["question"], opening["redactions"]) == (cleaned, ["card_number", "iban"])
     assert (message.question, message.redactions) == (cleaned, ["card_number", "iban"])
     assert SENT[-1]["question"] == cleaned
+    # OpenAI learns a stable hash of the conversation, never its ID or the person.
+    identifier = SENT[-1]["safety_identifier"]
+    assert re.fullmatch(r"[0-9a-f]{32}", identifier)
+    assert identifier != str(message.conversation_id).replace("-", "")
 
 
 async def test_a_replaced_answer_is_stored_with_the_models_text(ask: Callable[..., Any]) -> None:

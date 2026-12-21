@@ -32,6 +32,7 @@ from abb_rag.chunking import (
     network_title,
 )
 from abb_rag.embeddings import Embedder, EmbeddingError, embed_all, embedding_key
+from abb_rag.lexical import lexical_document
 from abb_rag.models import Dataset, Page, Passage, ServicePoint
 
 log = logging.getLogger(__name__)
@@ -192,8 +193,8 @@ async def _index(
                 await session.execute(insert(table), values[start : start + INSERT_BATCH])
         await session.execute(
             update(Passage)
-            .where(Passage.dataset_id == dataset_id)
-            .values(lexical=func.to_tsvector("simple", Passage.embedding_input))
+            .where(Passage.dataset_id == dataset_id, Passage.page_id == Page.id)
+            .values(lexical=lexical_document())
         )
         await session.execute(
             update(Dataset)

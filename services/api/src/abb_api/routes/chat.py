@@ -1,12 +1,13 @@
 """Conversations and questions. Answers stream from the RAG service as server-sent events."""
 
+import logging
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from abb_api.chat import AnswerRecorder, relay
+from abb_api.chat import AnswerRecorder, relay, safety_identifier
 from abb_api.db import SessionDep
 from abb_api.models import Conversation, Message
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
@@ -22,6 +23,8 @@ from abb_contracts.chat import (
     SavedPassage,
 )
 from abb_contracts.snapshots import SnapshotStatus
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
 
@@ -89,13 +92,21 @@ async def ask(
     )
     try:
         stream = await rag.answer(
-            AnswerRequest(dataset_id=conversation.dataset_id, question=question), trace_id
+            AnswerRequest(
+                dataset_id=conversation.dataset_id,
+                question=question,
+                safety_identifier=safety_identifier(conversation.id),
+            ),
+            trace_id,
         )
     except RagRejectedError as exc:
         recorder.fail(exc.detail)
         await recorder.record()
         raise HTTPException(exc.status_code, exc.detail) from exc
     except RagUnavailableError as exc:
+        log.warning(
+            "RAG service unavailable", extra={"fields": {"trace_id": trace_id, "error": str(exc)}}
+        )
         recorder.fail("The RAG service is unavailable.")
         await recorder.record()
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The RAG service is unavailable.") from exc

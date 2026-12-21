@@ -11,6 +11,7 @@ A partial answer is kept with its status, so analytics never count it as a succe
 """
 
 import asyncio
+import hashlib
 import logging
 import time
 from collections.abc import AsyncGenerator
@@ -31,6 +32,13 @@ log = logging.getLogger(__name__)
 # No answer streams this long. If one ever did, its own record would correct the status.
 STALE_AFTER = timedelta(minutes=5)
 SWEEP_EVERY_SECONDS = 60
+
+
+def safety_identifier(conversation_id: UUID) -> str:
+    """A stable name for the asker that reveals nothing about them, sent to OpenAI so any
+    misuse is attributed to that one asker. It names the conversation until accounts exist
+    (Day 4b), then the account."""
+    return hashlib.sha256(f"abb-assistant:{conversation_id}".encode()).hexdigest()[:32]
 
 
 class AnswerRecorder:

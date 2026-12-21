@@ -99,7 +99,8 @@ export interface paths {
         put?: never;
         /**
          * Search
-         * @description Dense passage search over a snapshot (the default one when none is given).
+         * @description Passage search over a snapshot (the default one when none is given): hybrid by
+         *     default, or dense only with `mode: dense`.
          */
         post: operations["search_api_search_post"];
         delete?: never;
@@ -552,7 +553,7 @@ export interface components {
             passage_id: string;
             /**
              * Score
-             * @description Cosine similarity, higher is closer
+             * @description Higher is closer: cosine similarity (dense) or fused rank (hybrid)
              */
             score: number;
             passage_type: components["schemas"]["PassageType"];
@@ -573,8 +574,15 @@ export interface components {
             collected_at: string;
         };
         /**
+         * SearchMode
+         * @description `dense`: embedding similarity only (the first baseline). `hybrid`: embedding and
+         *     keyword search per language, fused by rank, with duplicates removed.
+         * @enum {string}
+         */
+        SearchMode: "dense" | "hybrid";
+        /**
          * SearchRequest
-         * @description Dense retrieval over one snapshot; the default snapshot when `dataset_id` is absent.
+         * @description Passage search over one snapshot; the default snapshot when `dataset_id` is absent.
          */
         SearchRequest: {
             /** Query */
@@ -586,6 +594,8 @@ export interface components {
              * @default 10
              */
             limit: number;
+            /** @default hybrid */
+            mode: components["schemas"]["SearchMode"];
         };
         /** SearchResponse */
         SearchResponse: {
@@ -596,6 +606,7 @@ export interface components {
             dataset_id: string;
             /** Query */
             query: string;
+            mode: components["schemas"]["SearchMode"];
             /** Embedding Model */
             embedding_model: string;
             /** Hits */
@@ -698,7 +709,7 @@ export interface components {
             number: number;
             /**
              * Score
-             * @description Cosine similarity, higher is closer
+             * @description Higher is closer: cosine similarity (dense) or fused rank (hybrid)
              */
             score: number;
         };

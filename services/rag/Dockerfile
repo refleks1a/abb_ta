@@ -32,4 +32,4 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1
 USER app
 EXPOSE 8001
-CMD ["sh", "-c", "python -m abb_rag.migrate && exec uvicorn abb_rag.main:create_app --factory --host 0.0.0.0 --port 8001"]
+CMD ["sh", "-c", "python -m abb_rag.migrate && exec uvicorn abb_rag.main:create_app --factory --host 0.0.0.0 --port 8001 --timeout-keep-alive 30"]

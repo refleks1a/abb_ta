@@ -36,9 +36,13 @@ class ScriptedModel:
     def __init__(self) -> None:
         self.pieces: list[str | Exception] = []
         self.prompts: list[str] = []
+        self.safety_identifiers: list[str | None] = []
 
-    async def stream(self, system: str, user: str) -> AsyncIterator[str | Usage]:
+    async def stream(
+        self, system: str, user: str, safety_identifier: str | None = None
+    ) -> AsyncIterator[str | Usage]:
         self.prompts.append(user)
+        self.safety_identifiers.append(safety_identifier)
         for piece in self.pieces:
             if isinstance(piece, Exception):
                 raise piece
@@ -198,6 +202,19 @@ def test_a_failed_moderation_check_lets_the_question_through(
     assert done["answer_found"] is True
     assert done["guardrail"] is None
     assert done["timings"]["moderation_ms"] is None
+
+
+def test_the_safety_identifier_reaches_the_answer_model(
+    client: TestClient, dataset_id: str, model: ScriptedModel
+) -> None:
+    model.pieces = ["Komissiya 2,5% [1]."]
+    with client.stream(
+        "POST",
+        "/v1/answer",
+        json={"dataset_id": dataset_id, "question": "Komissiya?", "safety_identifier": "ab12"},
+    ) as response:
+        response.read()
+    assert model.safety_identifiers[-1] == "ab12"
 
 
 def test_a_model_failure_ends_with_an_error_event(

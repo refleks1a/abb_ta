@@ -166,8 +166,18 @@ def _detail(response: httpx.Response) -> str | None:
     return detail if isinstance(detail, str) else None
 
 
+# Idle connections are dropped before the RAG server's keep-alive (30 s, set in its
+# Dockerfile) closes them. With both at uvicorn's and httpx's default of 5 s, a request
+# could go out on a connection the server was closing, and fail with a 502.
+KEEPALIVE_SECONDS = 20.0
+
+
 def create_http_client(base_url: str, timeout_seconds: float) -> httpx.AsyncClient:
-    return httpx.AsyncClient(base_url=base_url, timeout=httpx.Timeout(timeout_seconds))
+    return httpx.AsyncClient(
+        base_url=base_url,
+        timeout=httpx.Timeout(timeout_seconds),
+        limits=httpx.Limits(keepalive_expiry=KEEPALIVE_SECONDS),
+    )
 
 
 def get_rag_client(request: Request) -> RagClient:
