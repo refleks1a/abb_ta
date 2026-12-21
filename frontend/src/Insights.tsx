@@ -33,6 +33,8 @@ const SERIES = [
 type SeriesKey = (typeof SERIES)[number]['key']
 type Row = Record<SeriesKey, number> & {
   tick: string
+  /** Questions still being answered: counted in the total, not drawn. */
+  inProgress: number
   label: string
   total: number
   top: SeriesKey | null
@@ -185,6 +187,7 @@ export function Insights({ version }: { version: number }) {
                       {series.label}
                     </th>
                   ))}
+                  <th scope="col">In progress</th>
                   <th scope="col">Total</th>
                 </tr>
               </thead>
@@ -197,6 +200,7 @@ export function Insights({ version }: { version: number }) {
                       {SERIES.map((series) => (
                         <td key={series.key}>{row[series.key]}</td>
                       ))}
+                      <td>{row.inProgress}</td>
                       <td>{row.total}</td>
                     </tr>
                   ))}
@@ -266,7 +270,10 @@ function ChartTip({ active, payload }: TipProps) {
           </li>
         ))}
       </ul>
-      <span className="muted">{row.total} questions</span>
+      <span className="muted">
+        {row.total} questions
+        {row.inProgress > 0 && `, ${row.inProgress} still being answered`}
+      </span>
     </div>
   )
 }
@@ -305,6 +312,7 @@ function toRows(stats: InteractionStats): Row[] {
     return {
       ...values,
       tick: tick.format(start),
+      inProgress: bucket.in_progress,
       label: label.format(start),
       total: bucket.total,
       top,

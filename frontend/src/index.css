@@ -213,6 +213,10 @@ button:disabled {
   color: var(--muted);
 }
 
+.note.error {
+  color: var(--error);
+}
+
 .sources {
   list-style: none;
   padding: 0;

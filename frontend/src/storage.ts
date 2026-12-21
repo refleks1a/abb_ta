@@ -124,7 +124,12 @@ export async function loadDataset(): Promise<Recovered | null> {
   if (!metaText || !packed) return null
   const meta = JSON.parse(metaText) as StoredDataset
   const gzipBytes = unpack(packed, meta.gzipBytes)
-  const verified = (await sha256(await gunzip(gzipBytes))) === meta.checksum
+  let verified = false
+  try {
+    verified = (await sha256(await gunzip(gzipBytes))) === meta.checksum
+  } catch {
+    // Damaged too badly to decompress: the same outcome as a checksum mismatch.
+  }
   return { meta, gzip: gzipBytes, verified }
 }
 
