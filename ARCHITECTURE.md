@@ -80,7 +80,9 @@ This combines conversational rewriting, adaptive decomposition for comparisons, 
 
 Stream OpenAI text deltas through both services to the browser using server-sent events consumed with `fetch`. Show searching, writing, and complete states. Render recognized citations as their markers complete and comparison rows when their cells and references are available. Mark interrupted streams explicitly. Measure time to first **answer text** separately from time to the first status event.
 
-Store interaction history in PostgreSQL. Chart questions over time and the frequency of answers with missing information. Distinguish incomplete turns from completed answers in analytics.
+Events come in a fixed order: `message`, `status: searching`, `sources`, `status: writing`, `delta`…, then `done` or `error`. The API stores each question as `streaming` before calling the RAG service, then records it once as completed, failed or interrupted, with the partial answer, checked citations, timings, tokens, model and trace ID.
+
+Store interaction history in PostgreSQL. Chart questions over time and the frequency of answers with missing information. Distinguish incomplete turns from completed answers in analytics. The analytics endpoint returns every hour or day of the window, cut in the viewer's time zone.
 
 ## Observability and experiments
 
@@ -105,6 +107,6 @@ The deployment target is Google Cloud Run with Cloud SQL for PostgreSQL. Serve t
 | Chunk size, overlap, and candidate counts | Compare retrieval coverage and answer quality on labeled passages, especially tariff tables. |
 | Azerbaijani lexical analysis | Inspect missed matches for inflections, aliases, and spelling variants before changing analyzers. |
 | Reranker default and vector index type | Measure quality gains, first-answer latency, and deployed retrieval latency at the actual corpus size. |
-| OpenAI generation model | Choose and record the model used for the quality, latency, and cost baseline. |
+| OpenAI generation model | The default is `gpt-6-luna`, at about $0.0002 per answer. On Day 5, compare it with gpt-5.4-mini, gpt-6.1-terra and gpt-6.2-sol on the labeled cases, and keep the cheapest that is not clearly worse. |
 
 Update this record when measurements change a decision. Keep the experiment run or trace that motivated the change.

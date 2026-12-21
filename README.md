@@ -37,7 +37,7 @@ stack runs, but uploads are refused because nothing can be embedded.
 
 ```bash
 docker compose up -d --build --wait     # or: make up
-open http://127.0.0.1:8000              # upload, search, snapshots, service checks
+open http://127.0.0.1:8000              # upload, chat, chart, search, service checks
 curl http://127.0.0.1:8000/readyz       # api → database, api → rag → database
 ```
 
@@ -46,12 +46,22 @@ compressed copy in local storage and the server indexes it. A full index of the
 19 MiB export takes about 5 minutes and costs about $0.09 in embeddings. Uploading it again
 reuses the earlier vectors, so only new or changed passages are embedded.
 
+Once a snapshot is ready, **Ask** answers questions from it alone, citing the saved passages.
+A citation opens the passage as it was collected. **Stop** ends an answer, which is then
+recorded as interrupted. **Interactions** charts every question by outcome. Answers use
+`gpt-6-luna` by default; set `RAG_ANSWER_MODEL` in `.env` to change it. Each answer costs
+about $0.0002.
+
 | Endpoint (api) | What it does |
 |---|---|
 | `POST /api/snapshots` | Upload an export (JSON, optionally `Content-Encoding: gzip`). 202 starts indexing; 200 means an identical snapshot already exists |
 | `GET /api/snapshots/{id}` | Status and progress: `indexing`, `ready` or `failed`, passages embedded, error |
 | `GET /api/snapshots` | All snapshots, newest first, and the default for new chats (the latest ready one) |
 | `POST /api/search` | Dense search over a ready snapshot: `{"query": "…", "limit": 10}` |
+| `POST /api/conversations` | Start a conversation pinned to a ready snapshot: `{"dataset_id": "…"}` |
+| `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, `done` or `error`) |
+| `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |
+| `GET /api/analytics/interactions` | Questions per `hour` or `day` in time zone `tz` over the last `days`, by outcome |
 
 The database is published on `127.0.0.1:5433` so it doesn't clash with a local
 Postgres on 5432. The RAG service has no host port. As on Cloud Run, only the API can

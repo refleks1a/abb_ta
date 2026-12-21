@@ -265,6 +265,89 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — The chat must appear only after a snapshot is ready: the assignment says "upon successful data processing".
 - **Follow-up** — Day 5: decide the vector index type from these latency numbers and the evaluation. Day 3: keep the chat hidden until a snapshot is ready.
 
+## 2026-12-21 — Answer model: gpt-6-luna by default, compared on Day 5
+
+- **Context and evidence** —
+  - **Prices** per 1M tokens, input / output, standard tier, from OpenAI's pricing page:
+    - gpt-6.2-sol: $2 / $10
+    - gpt-6.1-terra: $1 / $5
+    - gpt-5.4-mini: $0.75 / $4.50
+    - gpt-4.1-mini: $0.40 / $1.60
+    - gpt-5.4-nano: $0.20 / $1.25
+    - gpt-6-luna: $0.10 / $0.50
+  - **Speed:** time to first text, one probe each:
+    - gpt-4.1-mini: 0.6 s
+    - gpt-5.4-mini: 0.8 s
+    - gpt-6-luna: 1.0 s
+    - gpt-6.2-sol: 2.4 s
+    - gpt-6.1-terra: 3.5 s, after 83 reasoning tokens
+- **Decision or observation** —
+  - **Default:** `gpt-6-luna`, set with `RAG_ANSWER_MODEL`.
+  - **Use in the Day 3 acceptance:** 1,200–1,850 input tokens and 23–164 output tokens per answer, about $0.0002 each. The first words came 0.8–2.5 s after the search finished.
+  - **Answer length:** capped at 1,000 output tokens, including any reasoning tokens.
+  - **Prompt:** the prompt carries a version (1), stored on each message. It asks for:
+    - every condition the source states, for example both the credit side and the debit side of a fee;
+    - the answer in the question's language;
+    - plain text, with a citation [n] for each fact;
+    - "the uploaded data does not contain this" when no source supports an answer.
+- **Practice to keep or change** — Choose the model by measurement, not by its tier: the cheapest model answered the labeled fee question completely.
+- **Follow-up** — Day 5: run gpt-6-luna, gpt-5.4-mini, gpt-6.1-terra and gpt-6.2-sol on the ~30 labeled cases. Keep the cheapest that is not clearly worse.
+
+## 2026-12-21 — Answers stream as server-sent events, citations are checked by the server, and every outcome is recorded
+
+- **Context and evidence** — The assignment asks for questions, answers and timestamps in a database. The roadmap asks for interrupted answers to be recorded apart from completed ones.
+- **Decision or observation** —
+  - **Stream:** the browser reads server-sent events with `fetch`, relayed from the RAG service by the API. The events come in this order:
+    1. `message`, from the API;
+    2. `status: searching`;
+    3. `sources`;
+    4. `status: writing`;
+    5. a `delta` for each piece of text;
+    6. `done` or `error`.
+  - **Citations:**
+    - the eight sources are numbered [1]–[8];
+    - the server maps cited numbers to passage IDs and drops numbers it did not send;
+    - an answer counts as found when it has at least one valid citation;
+    - an answer without one counts as not found in the data.
+  - **Recording:** the API stores the message as `streaming` before calling the RAG service, then updates it once:
+    - **completed** after `done`;
+    - **failed** after an `error` event, a stream that ends early, or a refusal from the RAG service;
+    - **interrupted** after Stop or a closed tab.
+    The update runs in a shielded block, so a cancelled request is still recorded. At start the API marks messages left `streaming` for over 10 minutes as failed.
+  - **Stop:** the browser aborts the request, the API closes the RAG stream, and the RAG service closes the OpenAI stream.
+  - **Sources panel:** a citation opens the saved passage (`GET /api/passages/{id}`) with its title, section and collection date. The live page is only a link, because it may have changed since.
+- **Practice to keep or change** — Record the outcome on the server, because a browser that closes cannot report it.
+- **Follow-up** — Day 4 follow-up questions use the same conversation. The message row already has `resolved_query` for the rewritten question.
+
+## 2026-12-21 — Trace ID and JSON logs, without conversation text
+
+- **Context and evidence** — The architecture asks for structured logs with a trace ID, and keeps user conversations out of operational logs.
+- **Decision or observation** —
+  - **Trace ID:** the API creates one for each question, sends it to the RAG service as `X-Trace-Id`, and stores it on the message.
+  - **Log lines:** both services log JSON lines with the trace ID:
+    - the RAG service: "answer completed", or "answer stopped before it finished";
+    - the API: "answer recorded".
+  - **Contents:** timings, token counts, model, outcome and IDs, but never the question or answer text. A search of the acceptance logs for words from the questions found nothing.
+- **Practice to keep or change** — Join the logs and the database by trace ID. Read questions only from the database.
+- **Follow-up** — Day 5: OpenTelemetry spans and Prometheus metrics.
+
+## 2026-12-21 — Interaction chart: outcomes per hour or day, with empty periods shown
+
+- **Context and evidence** — The first chart showed only the hours that had questions, which compresses time. It also refreshed before the server had recorded a stopped answer, so that answer was missing.
+- **Decision or observation** —
+  - **API:** `GET /api/analytics/interactions?bucket=hour|day&tz=…&days=…` returns every hour or day of the window, with zeros where nothing was asked. Periods are cut in the viewer's time zone, half-hour offsets included.
+  - **Page:**
+    - two views: the last 24 hours per hour, or the last 7 days per day;
+    - stacked bars by outcome: answered with a source, not found in the data, stopped by the user, failed;
+    - four tiles: questions, the answered share, the not-found share, and the median time to first words;
+    - a table view.
+  - **Timing:** time to first words is measured by the API from when the question is stored, so it includes the search.
+  - **Colors:** four categorical colors. A validator checked that they stay distinct for color-blind readers on the light and dark backgrounds. Three of them have less than 3:1 contrast on white, so the legend, tooltip and table carry each outcome's name.
+  - **Refresh:** while an answer is in progress, the chart reads the numbers again every 1.5 s, up to 20 times.
+  - **Loading:** Recharts loads apart from the chat: 75 kB gzipped for the page, 119 kB for the chart.
+- **Practice to keep or change** — Fill empty periods on the server, so every client gets an even time axis.
+- **Follow-up** — Day 5: add stage latencies when Prometheus metrics are in.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

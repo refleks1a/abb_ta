@@ -31,7 +31,14 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
 - Persist the question, answer, timestamp, and completion state. Populate the interaction chart from PostgreSQL. Add structured logs and propagate a trace ID across both services.
 - Exercise a supported question, an unsupported question, and a stream interrupted by the client.
 
-- [ ] **Acceptance check.** From the browser, complete the upload-to-chart demo. Verify a fee against its saved source and confirm an interrupted answer is recorded separately from a completed one.
+- [x] **Acceptance check.** From the browser, complete the upload-to-chart demo. Verify a fee against its saved source and confirm an interrupted answer is recorded separately from a completed one.
+  - **Passed 2026-12-21 in Chrome**, on snapshot `87e0ee80…` with `gpt-6-luna`.
+  - **Fee:** "TamKart Classic kredit kartında komissiya nə qədərdir?" gets both sides of the fee: credit 2.5% (min. 2 AZN); debit free up to 3,000 AZN a month, 1% above (min. 1 AZN). Its citation opens the saved Tariflər passage, which states the same values.
+  - **Unsupported:** a question about ABB's share price gets "the uploaded ABB data does not contain…" with no citation, and is counted as not found.
+  - **Stopped:** two answers stopped with Stop are stored as interrupted, apart from completed ones, and the chart shows them as "Stopped by the user".
+  - **Chart:** 5 questions in the last 24 hours: 2 answered with a source, 1 not found, 2 stopped.
+  - **Cost and speed:** about $0.0002 per answer. First words arrive 1.9–4.9 s after asking; the slowest includes a cold first search of 2.9 s.
+  - **Weak answer, for Day 4:** "list all ABB credit cards with their limits, rates and fees", asked in Russian, finds only one card. A list question needs more than eight passages.
 
 ## Day 4 — Add hybrid retrieval, follow-ups, and card comparisons
 

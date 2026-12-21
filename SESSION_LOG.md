@@ -2,6 +2,34 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-21 — Day 3 passed; questions are answered from the snapshot, recorded and charted
+
+- **Resume here.** Day 4 (see the roadmap), together with the cross-language plan: per-language candidate pools, hybrid search, question rewriting for follow-ups. Snapshot `87e0ee80…` is still the one in use.
+- **Work completed.**
+  - **Contracts:** `abb_contracts.chat` (questions, sources, stream events, conversations) and `abb_contracts.analytics`.
+  - **RAG service:**
+    - `retrieval.py`: shared snapshot checks and nearest-passage search;
+    - `answering.py`: prompt version 1, the streaming OpenAI model and citation checking;
+    - `POST /v1/answer` (server-sent events) and `GET /v1/passages/{id}`;
+    - JSON logs.
+  - **API:**
+    - migration 0002 (trace ID, model, tokens, error on messages);
+    - `POST /api/conversations`, `POST /api/conversations/{id}/messages` (streamed), `GET /api/passages/{id}`, `GET /api/analytics/interactions`;
+    - `chat.py`: the relay and the recorder of every outcome;
+    - JSON logs with the trace ID.
+  - **Frontend:**
+    - `Chat.tsx`: streamed answers, citation buttons, the source panel, Stop and New conversation;
+    - `Insights.tsx`: Recharts stacked bars, tiles and a table view, loaded apart from the chat.
+  - **Tests:** 99 in all, including the API's chat and analytics integration tests with a scripted RAG stream.
+- **Decisions.** See the [decision log](./DECISION_LOG.md): the answer model, streaming and recording, trace IDs and logs, and the interaction chart.
+- **Results.** See the Day 3 acceptance in the [roadmap](./ROADMAP.md). Each answer costs about $0.0002, and the logs hold no question or answer text.
+- **Failures and recovery.**
+  - **Chart:** the first version showed only hours with questions, and it refreshed before a stopped answer was recorded. The server now fills empty periods, and the chart reads again while an answer is in progress.
+  - **Stop test:** the first Stop click came after the answer had finished, so it was repeated with a longer question.
+- **Open items.**
+  - **List questions:** "list all credit cards" retrieves too little (Day 4).
+  - **Cross-language questions:** the plan in the Day 4 notes is unchanged.
+
 ## 2026-12-21 — Review of Days 1 and 2: four fixes, no blockers
 
 - **Resume here.** Day 3, as in the entry below. Start from snapshot `87e0ee80…`, and show the chat only once a snapshot is ready.
