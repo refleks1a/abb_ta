@@ -152,3 +152,255 @@ button:disabled {
   padding: 0.5rem 0.7rem;
   border-left: 3px solid color-mix(in srgb, currentColor 20%, transparent);
 }
+
+/* Chart colors: categorical slots 1–4, chosen separately for light and dark surfaces. */
+:root {
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --hover: color-mix(in srgb, currentColor 6%, transparent);
+  --hairline: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --grid: #303030;
+    --axis: #474747;
+  }
+}
+
+.small {
+  font-size: 0.85rem;
+}
+
+/* Chat */
+.turn {
+  margin: 0 0 1.5rem;
+}
+
+.question {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.8rem;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  white-space: pre-wrap;
+}
+
+.answer-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.cite {
+  font-size: 0.75rem;
+  line-height: 1;
+  padding: 0.1rem 0.35rem;
+  margin: 0 0.1rem;
+  vertical-align: 0.15em;
+  border-radius: 0.3rem;
+}
+
+.note {
+  margin: 0.4rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.sources {
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+
+button.link {
+  padding: 0.1rem 0;
+  border: none;
+  background: none;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.ask textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 0.5rem;
+  font: inherit;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.4rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: transparent;
+  color: inherit;
+  resize: vertical;
+}
+
+dialog.source {
+  max-width: min(40rem, 90vw);
+  border: 1px solid var(--hairline);
+  border-radius: 0.6rem;
+  padding: 1.25rem 1.5rem;
+}
+
+dialog.source::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+dialog.source h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.05rem;
+}
+
+dialog.source blockquote {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.8rem;
+  border-left: 3px solid color-mix(in srgb, currentColor 25%, transparent);
+  white-space: pre-wrap;
+  max-height: 50vh;
+  overflow: auto;
+}
+
+dialog.source .actions {
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Interactions */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.tile {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.5rem;
+}
+
+.tile dt {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.tile dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.4rem;
+  font-weight: 600;
+}
+
+.chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 0.5rem;
+}
+
+.segmented {
+  display: flex;
+}
+
+.segmented button {
+  padding: 0.25rem 0.7rem;
+  font-size: 0.85rem;
+  border-radius: 0;
+}
+
+.segmented button:first-child {
+  border-radius: 0.4rem 0 0 0.4rem;
+}
+
+.segmented button:last-child {
+  border-radius: 0 0.4rem 0.4rem 0;
+  border-left: none;
+}
+
+.segmented button[aria-pressed='true'] {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  font-weight: 600;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.legend li,
+.chart-tip li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.swatch {
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 0.15rem;
+  flex: none;
+}
+
+.chart-tip {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--hairline);
+  border-radius: 0.4rem;
+  background: Canvas;
+  font-size: 0.85rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+}
+
+.chart-tip ul {
+  list-style: none;
+  padding: 0;
+  margin: 0.3rem 0;
+}
+
+.chart-tip .value {
+  margin-left: auto;
+  padding-left: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-view {
+  margin-top: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.table-view summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.table-view table {
+  border-collapse: collapse;
+  margin-top: 0.5rem;
+  width: 100%;
+}
+
+.table-view th,
+.table-view td {
+  padding: 0.25rem 0.5rem;
+  border-bottom: 1px solid var(--hairline);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-view th:first-child {
+  text-align: left;
+}

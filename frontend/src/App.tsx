@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import {
   fetchReadiness,
   fetchSnapshots,
   type ReadinessReport,
   type SnapshotList,
 } from './api/client'
+import { Chat } from './Chat'
 import { Dataset } from './Dataset'
 import { Search } from './Search'
+
+// The chart library is the largest dependency; load it apart from the chat.
+const Insights = lazy(() => import('./Insights').then((module) => ({ default: module.Insights })))
 
 type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
 
@@ -74,6 +78,8 @@ export default function App() {
   const readiness = useLoad(fetchReadiness)
   const snapshots = useLoad(fetchSnapshots)
   const [readyId, setReadyId] = useState<string | null>(null)
+  const [answers, setAnswers] = useState(0)
+  const answered = useCallback(() => setAnswers((count) => count + 1), [])
   return (
     <main>
       <h1>ABB Bank assistant</h1>
@@ -82,7 +88,17 @@ export default function App() {
         <Dataset onReady={setReadyId} />
       </section>
       <section>
-        <h2>Search the snapshot</h2>
+        <h2>Ask</h2>
+        <Chat key={readyId ?? 'none'} datasetId={readyId} onAnswered={answered} />
+      </section>
+      <section>
+        <h2>Interactions</h2>
+        <Suspense fallback={<p className="muted">Loading the chart…</p>}>
+          <Insights version={answers} />
+        </Suspense>
+      </section>
+      <section>
+        <h2>Search passages</h2>
         <Search datasetId={readyId} />
       </section>
       <section>

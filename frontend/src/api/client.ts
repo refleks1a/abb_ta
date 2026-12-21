@@ -5,6 +5,22 @@ export type SnapshotList = components['schemas']['SnapshotList']
 export type SnapshotSummary = components['schemas']['SnapshotSummary']
 export type SearchResponse = components['schemas']['SearchResponse']
 export type SearchHit = components['schemas']['SearchHit']
+export type ConversationSummary = components['schemas']['ConversationSummary']
+export type SavedPassage = components['schemas']['SavedPassage']
+export type Source = components['schemas']['Source']
+export type InteractionStats = components['schemas']['InteractionStats']
+export type InteractionBucket = components['schemas']['InteractionBucket']
+
+/** Events of an answer stream, by SSE event name (see `abb_contracts.chat`). */
+export type AnswerEvents = {
+  message: components['schemas']['MessageEvent']
+  status: components['schemas']['StatusEvent']
+  sources: components['schemas']['SourcesEvent']
+  delta: components['schemas']['DeltaEvent']
+  done: components['schemas']['DoneEvent']
+  error: components['schemas']['ErrorEvent']
+}
+export type AnswerHandlers = { [K in keyof AnswerEvents]?: (event: AnswerEvents[K]) => void }
 
 export class ApiError extends Error {
   readonly status: number
@@ -62,3 +78,68 @@ export const searchPassages = (query: string, datasetId?: string, limit = 8) =>
     body: JSON.stringify({ query, dataset_id: datasetId ?? null, limit }),
     headers: { 'Content-Type': 'application/json' },
   })
+
+export const createConversation = (datasetId: string) =>
+  request<ConversationSummary>(
+    '/api/conversations',
+    {
+      method: 'POST',
+      body: JSON.stringify({ dataset_id: datasetId }),
+      headers: { 'Content-Type': 'application/json' },
+    },
+    [201],
+  )
+
+/**
+ * Ask a question and read the answer as server-sent events, calling a handler per event.
+ * Resolves when the stream ends; aborting `signal` stops it (the server records the answer
+ * as interrupted). A refusal before streaming throws `ApiError` with the server's reason.
+ */
+export async function askQuestion(
+  conversationId: string,
+  question: string,
+  handlers: AnswerHandlers,
+  signal: AbortSignal,
+): Promise<void> {
+  const path = `/api/conversations/${conversationId}/messages`
+  const response = await fetch(path, {
+    method: 'POST',
+    body: JSON.stringify({ question }),
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    throw new ApiError(response.status, await errorDetail(response, path))
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    buffer += value
+    for (let end = buffer.indexOf('\n\n'); end >= 0; end = buffer.indexOf('\n\n')) {
+      dispatch(buffer.slice(0, end), handlers)
+      buffer = buffer.slice(end + 2)
+    }
+  }
+}
+
+function dispatch(frame: string, handlers: AnswerHandlers): void {
+  let name = ''
+  const data: string[] = []
+  for (const line of frame.split('\n')) {
+    if (line.startsWith('event:')) name = line.slice(6).trim()
+    else if (line.startsWith('data:')) data.push(line.slice(5).trim())
+  }
+  if (!name || data.length === 0) return
+  const handler = handlers[name as keyof AnswerEvents] as ((event: unknown) => void) | undefined
+  handler?.(JSON.parse(data.join('\n')))
+}
+
+export const fetchPassage = (passageId: string) =>
+  request<SavedPassage>(`/api/passages/${passageId}`)
+
+export const fetchInteractions = (bucket: 'hour' | 'day', timeZone: string, days = 7) =>
+  request<InteractionStats>(
+    `/api/analytics/interactions?${new URLSearchParams({ bucket, tz: timeZone, days: String(days) })}`,
+  )
