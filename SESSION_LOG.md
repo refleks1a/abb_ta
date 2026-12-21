@@ -25,9 +25,9 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 - **Failures and recovery.**
   - **Test card number:** the first one, made up by hand, failed the Luhn check and was kept, as designed; the test used a valid one.
   - **Empty answer cell:** a stopped question with no text showed an empty cell; it now shows a dash.
+  - **Test data:** the 11 acceptance questions (4 conversations) were deleted from the local database afterwards.
 - **Open items.**
   - **Moderation wait:** up to about 0.5 s added when it is slower than the search (Day 5 measures it).
-  - **Acceptance questions:** the Chrome and curl checks left 11 test questions in the local database (6 declined).
 
 ## 2026-12-21 — Review of Day 3: seven fixes; the brief is met, with three deliberate readings
 
