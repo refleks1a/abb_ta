@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from abb_contracts.snapshots import SnapshotList, SnapshotSource, SnapshotStatus, SnapshotSummary
 from abb_rag.db import SessionDep
+from abb_rag.embeddings import Embedder
 from abb_rag.ingestion import (
     MAX_BODY_BYTES,
     Indexer,
@@ -45,6 +46,20 @@ def get_indexer(request: Request) -> Indexer:
 
 
 IndexerDep = Annotated[Indexer, Depends(get_indexer)]
+
+
+def get_embedder(request: Request) -> Embedder:
+    """The embedder for questions; there is none without an OpenAI key."""
+    indexer: Indexer | None = request.app.state.indexer
+    if indexer is None:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Search and answers are unavailable: OPENAI_API_KEY is not set for the RAG service.",
+        )
+    return indexer.embedder
+
+
+EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
 
 
 @router.get("/snapshots")

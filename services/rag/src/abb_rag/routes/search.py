@@ -9,18 +9,17 @@ from abb_contracts.snapshots import SearchHit, SearchRequest, SearchResponse
 from abb_rag.db import SessionDep
 from abb_rag.embeddings import EmbeddingError
 from abb_rag.retrieval import nearest, ready_dataset, saved_passage
-from abb_rag.routes.snapshots import IndexerDep, default_dataset
+from abb_rag.routes.snapshots import EmbedderDep, default_dataset
 
 router = APIRouter(tags=["search"])
 
 
 @router.post("/search")
-async def search(body: SearchRequest, session: SessionDep, indexer: IndexerDep) -> SearchResponse:
+async def search(body: SearchRequest, session: SessionDep, embedder: EmbedderDep) -> SearchResponse:
     default = None if body.dataset_id else await default_dataset(session)
     dataset_id = body.dataset_id or (default.id if default else None)
     if dataset_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No ready snapshot to search.")
-    embedder = indexer.embedder
     dataset = await ready_dataset(session, dataset_id, embedder)
     try:
         [vector] = await embedder.embed([body.query])

@@ -12,7 +12,7 @@ from abb_contracts.chat import AnswerEvent, AnswerRequest, encode_event
 from abb_rag.answering import AnswerModel, answer_events
 from abb_rag.db import SessionDep
 from abb_rag.retrieval import ready_dataset
-from abb_rag.routes.snapshots import IndexerDep
+from abb_rag.routes.snapshots import EmbedderDep
 
 router = APIRouter(tags=["answer"])
 
@@ -43,18 +43,18 @@ async def answer(
     body: AnswerRequest,
     request: Request,
     session: SessionDep,
-    indexer: IndexerDep,
+    embedder: EmbedderDep,
     model: AnswerModelDep,
 ) -> StreamingResponse:
     """Retrieve from the snapshot and stream the answer: status, sources, text, then done or
     error. The snapshot is checked first, so a missing or unready one is a plain HTTP error."""
-    await ready_dataset(session, body.dataset_id, indexer.embedder)
+    await ready_dataset(session, body.dataset_id, embedder)
     trace_id = request.headers.get("x-trace-id") or uuid4().hex
     events = answer_events(
         request.app.state.sessionmaker,
         body.dataset_id,
         body.question,
-        indexer.embedder,
+        embedder,
         model,
         request.app.state.settings.answer_passages,
         trace_id,

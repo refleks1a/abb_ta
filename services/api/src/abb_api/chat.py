@@ -10,6 +10,7 @@ stream ends:
 A partial answer is kept with its status, so analytics never count it as a success.
 """
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator
@@ -27,7 +28,9 @@ from abb_contracts.chat import DeltaEvent, DoneEvent, ErrorEvent, MessageEvent, 
 
 log = logging.getLogger(__name__)
 
-STALE_AFTER = timedelta(minutes=10)  # no answer streams this long
+# No answer streams this long. If one ever did, its own record would correct the status.
+STALE_AFTER = timedelta(minutes=5)
+SWEEP_EVERY_SECONDS = 60
 
 
 class AnswerRecorder:
@@ -153,8 +156,8 @@ async def relay(
 
 
 async def fail_stale(sessions: async_sessionmaker[AsyncSession]) -> int:
-    """Messages left `streaming` by a restart can never finish; mark them failed. Only old
-    ones: another instance may be streaming the recent ones."""
+    """Messages left `streaming` by a crash or restart can never finish; mark them failed.
+    Only old ones: this or another instance may still be streaming the recent ones."""
     async with sessions() as session, session.begin():
         result = await session.execute(
             update(Message)
@@ -162,6 +165,27 @@ async def fail_stale(sessions: async_sessionmaker[AsyncSession]) -> int:
                 Message.status == "streaming",
                 Message.asked_at < datetime.now(UTC) - STALE_AFTER,
             )
-            .values(status="failed", error="The service restarted while answering.")
+            .values(
+                status="failed", error="The answer never finished; the service may have restarted."
+            )
         )
     return int(getattr(result, "rowcount", 0) or 0)
+
+
+async def sweep_stale(
+    sessions: async_sessionmaker[AsyncSession], every: float = SWEEP_EVERY_SECONDS
+) -> None:
+    """Run `fail_stale` now and then every `every` seconds, until cancelled."""
+    while True:
+        try:
+            stale = await fail_stale(sessions)
+            if stale:
+                log.warning(
+                    "marked stale streaming messages failed", extra={"fields": {"count": stale}}
+                )
+        except Exception as exc:  # readiness reports the database; keep sweeping
+            log.warning(
+                "could not check for stale streaming messages",
+                extra={"fields": {"error_type": type(exc).__name__}},
+            )
+        await asyncio.sleep(every)

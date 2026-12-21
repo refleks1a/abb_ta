@@ -9,6 +9,7 @@ from abb_rag.answering import AnswerModel, OpenAIAnswerModel
 from abb_rag.config import Settings, get_settings
 from abb_rag.db import create_engine, create_sessionmaker
 from abb_rag.embeddings import Embedder, OpenAIEmbedder
+from abb_rag.errors import handle_database_outages
 from abb_rag.ingestion import Indexer, fail_interrupted
 from abb_rag.migrate import head_revision
 from abb_rag.routes import answer, health, search, snapshots
@@ -52,6 +53,7 @@ def create_app(
         await engine.dispose()
 
     app = FastAPI(title="ABB RAG service", version=__version__, lifespan=lifespan)
+    handle_database_outages(app)
     app.include_router(health.router)
     app.include_router(snapshots.router, prefix="/v1")
     app.include_router(search.router, prefix="/v1")

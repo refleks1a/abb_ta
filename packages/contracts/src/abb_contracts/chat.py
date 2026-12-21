@@ -13,12 +13,13 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, StringConstraints
 
 from abb_contracts.base import Contract
 from abb_contracts.snapshots import PassageType
 
-Question = Annotated[str, Field(min_length=1, max_length=2000)]
+# Trimmed before the length check, so a question of only spaces is refused.
+Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 
 
 class SavedPassage(Contract):

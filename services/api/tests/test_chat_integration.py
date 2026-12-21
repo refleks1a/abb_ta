@@ -18,7 +18,7 @@ from alembic import command
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from abb_api.chat import AnswerRecorder, relay
+from abb_api.chat import AnswerRecorder, fail_stale, relay
 from abb_api.config import Settings
 from abb_api.main import create_app
 from abb_api.migrate import alembic_config
@@ -330,3 +330,36 @@ async def test_analytics_count_outcomes_per_bucket(
     assert hourly["totals"]["total"] == sum(bucket["total"] for bucket in hourly["buckets"])
     assert sum(bucket["total"] == 0 for bucket in hourly["buckets"]) >= 1
     assert refused.status_code == 422
+
+
+async def test_unfinished_answers_are_failed_once_they_are_old(
+    sessions: async_sessionmaker[AsyncSession],
+) -> None:
+    """A crash leaves a message `streaming`; the sweep fails it, but not a recent one."""
+    conversation = Conversation(id=uuid4(), dataset_id=DATASET_ID)
+    now = datetime.now(UTC)
+    old, recent = uuid4(), uuid4()
+    async with sessions() as session, session.begin():
+        session.add(conversation)
+        await session.flush()
+        for message_id, asked_at in ((old, now - timedelta(minutes=6)), (recent, now)):
+            session.add(
+                Message(
+                    id=message_id,
+                    conversation_id=conversation.id,
+                    interaction_type="question",
+                    question="Komissiya?",
+                    status="streaming",
+                    asked_at=asked_at,
+                )
+            )
+
+    assert await fail_stale(sessions) >= 1
+
+    async with sessions() as session:
+        stale = await session.get(Message, old)
+        live = await session.get(Message, recent)
+    assert stale is not None
+    assert live is not None
+    assert (stale.status, live.status) == ("failed", "streaming")
+    assert stale.error
