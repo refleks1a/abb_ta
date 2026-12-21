@@ -4,9 +4,10 @@ A web app that answers questions about ABB Bank using text scraped from its offi
 website. The chat answers only from the uploaded data and cites the saved source
 passages. Every question and answer is stored with timestamps and shown in charts.
 
-> **Status:** Day 2 complete. A real export can be uploaded in the browser, kept in
-> local storage, indexed with OpenAI embeddings and searched. Chat follows on Day 3; see
-> the [roadmap](./ROADMAP.md).
+> **Status:** Day 3b complete. A real export is uploaded in the browser, kept in local
+> storage and indexed. The chat answers from it with checked citations, behind three
+> guardrails, and every question is charted and listed. Day 4 (hybrid search, follow-ups,
+> location questions) is next; see the [roadmap](./ROADMAP.md).
 
 ## How it fits together
 
@@ -48,9 +49,20 @@ reuses the earlier vectors, so only new or changed passages are embedded.
 
 Once a snapshot is ready, **Ask** answers questions from it alone, citing the saved passages.
 A citation opens the passage as it was collected. **Stop** ends an answer, which is then
-recorded as interrupted. **Interactions** charts every question by outcome. Answers use
+recorded as interrupted. **Interactions** charts every question by outcome, and
+**Recent questions** lists them with their answers, filtered by outcome. Answers use
 `gpt-6-luna` by default; set `RAG_ANSWER_MODEL` in `.env` to change it. Each answer costs
 about $0.0002.
+
+Three guardrails apply to every question:
+
+- **Card numbers and IBANs** that pass their check digits are removed by the API before
+  the question is stored or sent on, and the page says so.
+- **Moderation:** OpenAI's free moderation model screens the question while it is being
+  searched. A flagged question is declined without reaching the answer model.
+  `RAG_MODERATION_MODEL` names the model; set it empty to turn screening off.
+- **No source, no answer:** a reply that cites no passage is replaced by a fixed sentence
+  in its language (Azerbaijani, English or Russian). The model's text is kept for review.
 
 | Endpoint (api) | What it does |
 |---|---|
@@ -59,9 +71,10 @@ about $0.0002.
 | `GET /api/snapshots` | All snapshots, newest first, and the default for new chats (the latest ready one) |
 | `POST /api/search` | Dense search over a ready snapshot: `{"query": "…", "limit": 10}` |
 | `POST /api/conversations` | Start a conversation pinned to a ready snapshot: `{"dataset_id": "…"}` |
-| `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, `done` or `error`) |
+| `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, `done` or `error`). `message` carries the question as stored; `done` carries a `replacement` when a guardrail changed the reply |
 | `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |
 | `GET /api/analytics/interactions` | Questions per `hour` or `day` in time zone `tz` over the last `days`, by outcome |
+| `GET /api/messages` | Stored questions and answers, newest first: `limit` (1–100), `before` (the previous page's `next_before`), any number of `outcome` filters |
 
 The brief asks for a Docker image and for microservices, so each service has its own image:
 `api` (which also serves the React build) and `rag`. Compose starts both with Postgres

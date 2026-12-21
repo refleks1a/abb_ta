@@ -8,6 +8,8 @@ Scrape textual content from ABB’s official website. Let users upload the extra
 
 Our additions are verifiable source passages, two-card comparisons, a one-click refresh, streamed answers, a hosted demo, and a reproducible retrieval evaluation.
 
+**Audience.** The brief names no audience. Its flow (upload the extracted data, then chat, then chart the stored interactions) describes one person who loads the bank's data, asks questions and reviews usage. The page therefore serves that operator: the chart and the "Recent questions" table show every stored interaction. Day 4b adds accounts: guests and signed-in customers see their own conversations, and only operators see the analytics.
+
 ## System boundaries
 
 One repository contains a Python scraper, two typed async FastAPI services, and a React/TypeScript frontend. Docker Compose runs the application locally.
@@ -72,6 +74,12 @@ Linked PDFs (tariffs, requisites, research) become pages of their own, with tabl
    - **Privacy:** user text is not sent to an external geocoder.
 6. **Generate and cite.** Assign source IDs to retrieved passages and validate cited IDs against that set. Evaluate separately whether each source supports the claim. Cite each comparison cell and show “Not found in the uploaded data” for unsupported attributes. Preserve distinctions such as domestic versus foreign ATM fees.
 
+**Guardrails.** Three checks keep answers inside the uploaded data and keep sensitive numbers out of it:
+
+- **Card numbers and IBANs.** The API removes numbers that pass the Luhn or mod-97 check before the question is stored or sent to the RAG service. The opening `message` event carries the question as stored, so the page shows what was kept.
+- **Moderation.** The RAG service sends the question to OpenAI's free `omni-moderation-latest` while it embeds and searches it. A flagged question ends with a fixed refusal and the outcome "declined"; the answer model never sees it. If the check fails, the question is answered and a warning is logged.
+- **No source, no answer.** An answer with no valid citation is replaced by a fixed sentence in the reply's language. The `done` event carries the replacement, and the API stores both the shown text and the model's own.
+
 This combines conversational rewriting, adaptive decomposition for comparisons, and hybrid retrieval in a bounded Python workflow. Open-ended agent planning and graph retrieval are outside the initial design because the data source and supported retrieval paths are already known.
 
 **Why pgvector?** The workload needs snapshot and product filters, lexical search, vector search, and citation lookup over the same passages. PostgreSQL supports these in one store. FAISS would require coordinating index files and passage metadata. Chroma supports filtered retrieval but would add a second store. Measure corpus size and deployed retrieval latency before considering an HNSW index or a dedicated vector service.
@@ -82,7 +90,7 @@ Stream OpenAI text deltas through both services to the browser using server-sent
 
 Events come in a fixed order: `message`, `status: searching`, `sources`, `status: writing`, `delta`…, then `done` or `error`. The API stores each question as `streaming` before calling the RAG service, then records it once as completed, failed or interrupted, with the partial answer, checked citations, timings, tokens, model and trace ID.
 
-Store interaction history in PostgreSQL. Chart questions over time and the frequency of answers with missing information. Distinguish incomplete turns from completed answers in analytics. The analytics endpoint returns every hour or day of the window, cut in the viewer's time zone.
+Store interaction history in PostgreSQL. Chart questions over time and the frequency of answers with missing information. List the questions themselves, newest first, with their answers and outcomes, paged by a cursor on (time, ID). Distinguish incomplete turns from completed answers in analytics. The analytics endpoint returns every hour or day of the window, cut in the viewer's time zone.
 
 ## Observability and experiments
 

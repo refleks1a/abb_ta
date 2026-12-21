@@ -40,6 +40,19 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
   - **Cost and speed:** about $0.0002 per answer. First words arrive 1.9–4.9 s after asking; the slowest includes a cold first search of 2.9 s.
   - **Weak answer, for Day 4:** "list all ABB credit cards with their limits, rates and fees", asked in Russian, finds only one card. A list question needs more than eight passages.
 
+## Day 3b — Guardrails and the "Recent questions" table
+
+Added after the Day 3 review. The guardrails come before Day 4, because Day 4 measures answer quality and starts sending earlier turns back to the model.
+
+- **Hide answers without a source.** An answer with no valid citation is replaced by a fixed "not found" sentence in the reply's language. The model's original text is kept for review. Clarifying questions (Day 4) are their own reply type and are not checked.
+- **Screen questions with OpenAI's moderation endpoint,** alongside embedding the question. A flagged question gets a polite refusal and the outcome "declined", and never reaches the chat model. If the moderation call fails, the question is answered and a warning is logged.
+- **Remove card numbers and IBANs** (Luhn and mod-97 checked) before a question is stored or sent, and tell the user.
+- **"Recent questions" table** under the chart: time, question, outcome, time to first words and answer, with outcome filters and paging. It is an operator's view of every question; Day 4b limits it to operators.
+- Add an "Audience" note to the architecture: the brief names no audience, and the page serves one operator who uploads, chats and reviews usage.
+
+- [x] **Acceptance check.** In Chrome: a flagged question is declined; a card number is removed with a note; an unsupported question shows the fixed sentence; the table lists, filters and pages questions and opens answers with their sources.
+  - **Passed 2026-12-21.** A threat was declined with the English refusal, and the answer model was not called. A Luhn-valid card number was removed from the question shown, stored and sent to the RAG service, with a note, and the answer still cited its source. An off-topic question in Russian got the Russian fixed sentence; the model's own reply is stored beside it. The chart has a fifth series, "Declined". The table filters by outcome, shows an empty state, opens an answer with its source, and pages from 10 to 11 rows.
+
 ## Day 4 — Add hybrid retrieval, follow-ups, and card comparisons
 
 - Run dense and lexical retrieval in parallel, fuse the rankings, and filter both branches by snapshot. Keep dense-only search available for the experiment.
@@ -53,6 +66,18 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
 
 - [ ] **Acceptance check.** Ask about one card, follow up without naming it, then compare two cards. Inspect evidence for both products and verify that a missing fee is displayed as unknown. Repeat an ambiguous follow-up and confirm that the app asks which card the user means. Ask for the nearest cash-in ATM to a named district and to a shared location, and check the distances.
 
+## Day 4b — Accounts with guest mode (Firebase)
+
+Added after the Day 3 review. It comes after Day 4, because reopening a conversation needs follow-ups. It comes before Day 6, because the hosted app needs the operator role. It takes its time from the Day 7 buffer.
+
+- **Guests** use the app without signing in. A random guest ID in the browser owns their conversations, and they see "my questions".
+- **Sign-up** uses Google or email through Firebase Authentication. The guest's conversations move to the account, and the guest ID is replaced.
+- **Signed-in users** can read their conversations on any device. Asking again needs the dataset in that browser, because the brief shows the chat only after processing; re-uploading the same export is instant.
+- **Operators** are listed by account ID in `APP_OPERATOR_IDS`. Only they see every question, and only they can index a new export on the hosted app. Anyone can upload an export that is already indexed, and the page links to the current export.
+- **Server checks:** the API verifies Firebase ID tokens and conversation ownership, and stores only the Firebase user ID. The Firebase code loads only when sign-in opens. Without Firebase settings, as in local runs, everything stays open.
+
+- [ ] **Acceptance check.** Ask as a guest, sign up, and read that conversation in a second browser. A non-operator can upload the current export and chat, but cannot index a different one or see other people's questions. An operator sees everyone's questions.
+
 ## Day 5 — Complete refresh and measure the retrieval choices
 
 - Connect **Refresh from ABB** to the shared ingestion pipeline. Report progress, reuse an active job on repeat clicks, and reuse unchanged embeddings. Test success and interruption against an existing chat.
@@ -63,7 +88,8 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
 
 ## Day 6 — Deploy and verify the reviewer experience
 
-- Deploy the public application and private RAG service to Cloud Run, provision Cloud SQL with pgvector, and run refresh as a Cloud Run Job. Protect ingestion actions, set demo usage limits, and preload a real snapshot.
+- Deploy the public application and private RAG service to Cloud Run, provision Cloud SQL with pgvector, and run refresh as a Cloud Run Job. Protect ingestion actions with operator accounts (Day 4b), and preload a real snapshot. Add the Cloud Run address to Firebase's allowed domains.
+- Set usage limits per IP address and per account, plus a daily total. A guest ID alone can be reset by clearing browser storage.
 - Test streaming through the hosted URL. Inspect logs and metrics for a completed request and a failed job. Check that a reviewer can open chat, compare cards, inspect sources, and view charts.
 - Run the reserved evaluation cases against the chosen configuration. Record observed limitations and deployed retrieval latency.
 
@@ -72,7 +98,7 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
 ## Day 7 — Rehearse, fix blockers, and prepare the handoff
 
 - Finish the README with setup, environment variables, scrape and upload commands, deployment details, evaluation commands, results, and known limitations. Verify startup from a clean checkout.
-- Rehearse a short walkthrough: upload a snapshot, ask an Azerbaijani follow-up, compare two cards, inspect a citation, and show the interaction chart. Prepare one experiment that explains a design choice and one failure that shows the system’s limits.
+- Rehearse a short walkthrough: upload a snapshot, ask an Azerbaijani follow-up, compare two cards, inspect a citation, and show the interaction chart. Then sign up and read the guest conversation from the account. Prepare one experiment that explains a design choice and one failure that shows the system’s limits.
 - Check the final revision against the Word brief, run CI, verify the hosted link, and prepare the code and demo instructions for the HR submission.
 
 - [ ] **Acceptance check.** A reviewer can run the submitted revision using the README, reproduce the documented experiment, and follow the demo without manual database edits.

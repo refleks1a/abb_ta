@@ -2,6 +2,33 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-21 — Day 3b passed: three guardrails and the "Recent questions" table
+
+- **Resume here.** Day 4, checkpoint 1 (search quality): hybrid search, duplicate removal, and the cross-language plan, measured with `scripts/check_retrieval.py` (3 of 6 now, by design). Snapshot `87e0ee80…` is still the one in use.
+- **Work completed.**
+  - **Contracts:** `Redaction` and `Guardrail`; `MessageEvent` carries the stored question and its removals; `DoneEvent` carries `guardrail` and `replacement`; analytics adds `declined`, `Outcome` and `RecentQuestions`.
+  - **RAG service:**
+    - `guardrails.py`: fixed sentences in three languages, script-based language detection, the OpenAI moderator;
+    - `answering.py`: moderation alongside retrieval, a declined `done`, the no-source replacement;
+    - setting `RAG_MODERATION_MODEL`.
+  - **API:**
+    - `redaction.py` (Luhn and mod-97);
+    - migration 0003 (`redactions`, `guardrail`, `model_answer`);
+    - `GET /api/messages`; "declined" in analytics.
+  - **Frontend:**
+    - `Chat.tsx`: the removal warning, the swapped text, guardrail notes;
+    - `RecentQuestions.tsx`, `SourcePanel.tsx` (shared), `outcomes.ts`;
+    - the fifth chart series.
+  - **Tests:** 131 (24 new): replacement and its language, declined and failed moderation, removals including look-alikes that fail the checks, and the table's order, paging, filters and limits.
+- **Decisions.** See the [decision log](./DECISION_LOG.md): guardrails, and the Recent questions table. The architecture record gains an "Audience" note.
+- **Results.** The [roadmap](./ROADMAP.md) Day 3b acceptance passed in Chrome.
+- **Failures and recovery.**
+  - **Test card number:** the first one, made up by hand, failed the Luhn check and was kept, as designed; the test used a valid one.
+  - **Empty answer cell:** a stopped question with no text showed an empty cell; it now shows a dash.
+- **Open items.**
+  - **Moderation wait:** up to about 0.5 s added when it is slower than the search (Day 5 measures it).
+  - **Acceptance questions:** the Chrome and curl checks left 11 test questions in the local database (6 declined).
+
 ## 2026-12-21 — Review of Day 3: seven fixes; the brief is met, with three deliberate readings
 
 - **Resume here.** Day 4, as in the entry below. The roadmap now adds duplicate removal and two retrieval misses to it.

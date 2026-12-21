@@ -378,6 +378,51 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Review a milestone with its failure cases, not only the path that works. Most of these bugs appear only when a service is down or a request is cut off.
 - **Follow-up** — Day 4: hybrid search and duplicate removal, with the two misses added as evaluation cases. Day 6: protect uploads and cap question volume on the public deployment.
 
+## 2026-12-21 — Guardrails: moderation before the answer model, a fixed sentence for unsourced replies, card numbers removed
+
+- **Context and evidence** — The Day 3 review found that off-topic and injected questions were already answered with "not found", but only because the prompt asks for it. Nothing stopped a reply without a citation from being shown, nothing screened abusive questions, and card numbers typed into a question would have been stored and sent to OpenAI.
+- **Decision or observation** —
+  - **No source, no answer (RAG service):**
+    - a reply with no valid citation is replaced by a fixed sentence, written in code, in Azerbaijani, English or Russian;
+    - the language comes from the reply's script, not the question's. People often type Azerbaijani without ə, ş or ı; the model writes them. A quarter or more Cyrillic letters means Russian, so Russian with Latin product names stays Russian;
+    - the streamed text is still shown while it arrives, then swapped. The `done` event carries `guardrail` and `replacement`, and the API stores the shown text in `answer` and the model's text in `model_answer`.
+  - **Moderation (RAG service):**
+    - `omni-moderation-latest`: free, and separate from the answer model;
+    - it runs alongside the embedding and search, and the answer waits for both;
+    - a flagged question gets a fixed refusal in the question's language. It ends with `done` and no sources, and the answer model is never called;
+    - if the check fails, the question is answered and a warning is logged: blocking every question during an outage would hurt more.
+  - **Card numbers and IBANs (API):**
+    - 13–19 digits that pass the Luhn check, and IBANs that pass mod-97, are replaced by "[card number removed]" or "[IBAN removed]";
+    - the API does this before the question is stored or sent anywhere. The `message` event carries the stored question and what was removed, and the page shows a warning;
+    - check digits keep phone numbers, amounts, dates and codes, which fit the same shapes but rarely pass. A match that runs on into the next number is cut back to the longest group that passes;
+    - IBANs go first, because their digit runs could otherwise pass as card numbers. The bank's own IBAN is removed too if a user types it; that is accepted.
+  - **Outcome:** a declined question is completed, with `guardrail = moderation`. Analytics counts "declined" apart from "not found", and the migration is 0003.
+- **Results** —
+  - **Live:** a threat was declined (moderation 1.6 s on the first call after a restart, 0.6–1.1 s after). An off-topic English question was replaced in English, a Russian one in Russian.
+  - **A test card number that fails Luhn was kept,** as designed; a valid one was removed and never reached the RAG service's logs.
+  - **Cost of moderation:** when it is slower than the search, the answer waits for the difference. One question waited about 0.5 s (moderation 1.09 s, search 0.60 s).
+- **Practice to keep or change** — Write refusals and replacements in code, never ask the model for them, so they cannot be talked out of. Keep the model's original text for review.
+- **Follow-up** —
+  - **Day 4:** clarifying questions are their own reply type and skip the citation check. The question rewrite must wait for the moderation result.
+  - **Day 5:** measure the moderation wait across the evaluation set. If it often exceeds the search, start the answer model alongside it and hold the text until the check passes.
+
+## 2026-12-21 — Recent questions: an operator's table with outcome filters and cursor paging
+
+- **Context and evidence** — The chart counts outcomes but does not show what was asked or answered. Reviewing a "not found" or a declined question meant querying the database.
+- **Decision or observation** —
+  - **API:** `GET /api/messages` returns questions newest first, with answer, outcome, time to first words, citations and removals.
+    - Paging uses a cursor: `before` is the last message's ID, and the next page starts below its (time, ID), so new questions don't shift pages.
+    - `outcome` filters can repeat: answered, not found, declined, stopped, failed, in progress. One set of rules defines them in SQL and for a loaded row.
+  - **Page:**
+    - the table sits under the chart: time, question, outcome (a color mark and a word), time to first words, and the answer's first line;
+    - a row opens the full question and answer, with its cited passages in the source panel;
+    - it reloads with the chart, keeping the rows already loaded;
+    - "Load more" adds 10.
+  - **Chart:** "Declined" is the fifth series, in categorical slot 5 (magenta, `#ee7fac` light, `#e24d8b` dark). The validator passed all five slots in both modes. In light mode four colors are below 3:1 contrast on white, and the table view relieves that, as before.
+  - **Audience:** the brief names none, so the page is one operator's view (see the architecture record). Day 4b limits the table and the chart to operators.
+- **Practice to keep or change** — Name outcomes in one shared module for the chart, its legend and the table, so a color always means the same outcome.
+- **Follow-up** — Day 4b: operators only; guests and customers see their own conversations.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson
