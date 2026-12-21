@@ -42,6 +42,10 @@ allowed-confusables = ["ı", "–"]
 # Matches Russian report titles: Cyrillic letters are the point, not look-alikes.
 "scraper/src/abb_scraper/archive.py" = ["RUF001"]
 "scraper/tests/test_archive.py" = ["RUF001"]
+# Fixed replies in Russian, and Russian test replies.
+"services/rag/src/abb_rag/guardrails.py" = ["RUF001"]
+"services/rag/tests/test_answer_integration.py" = ["RUF001"]
+"services/rag/tests/test_answering.py" = ["RUF001"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["abb_contracts", "abb_api", "abb_rag", "abb_scraper"]

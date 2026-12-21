@@ -16,6 +16,7 @@ from rag_test_support import delete_test_snapshots, export_payload, upload, wait
 from abb_rag.answering import GenerationError, Usage
 from abb_rag.config import Settings
 from abb_rag.embeddings import HashEmbedder
+from abb_rag.guardrails import DECLINED, NOT_FOUND, ModerationError
 from abb_rag.main import create_app
 from abb_rag.migrate import alembic_config
 
@@ -46,17 +47,47 @@ class ScriptedModel:
         yield Usage(input_tokens=120, output_tokens=12)
 
 
+class ScriptedModerator:
+    """Returns the verdict it is given, or raises it when it is an exception."""
+
+    model = "scripted-moderation"
+
+    def __init__(self) -> None:
+        self.verdict: bool | Exception = False
+        self.checked: list[str] = []
+
+    async def flagged(self, text: str) -> bool:
+        self.checked.append(text)
+        await asyncio.sleep(0)
+        if isinstance(self.verdict, Exception):
+            raise self.verdict
+        return self.verdict
+
+
 @pytest.fixture(scope="module")
 def model() -> ScriptedModel:
     return ScriptedModel()
 
 
 @pytest.fixture(scope="module")
-def client(model: ScriptedModel) -> Iterator[TestClient]:
+def moderator() -> ScriptedModerator:
+    return ScriptedModerator()
+
+
+@pytest.fixture(autouse=True)
+def _allow(moderator: ScriptedModerator) -> None:
+    moderator.verdict = False
+
+
+@pytest.fixture(scope="module")
+def client(model: ScriptedModel, moderator: ScriptedModerator) -> Iterator[TestClient]:
     assert DATABASE_URL
     command.upgrade(alembic_config(DATABASE_URL), "head")
     app = create_app(
-        Settings(database_url=DATABASE_URL), embedder=HashEmbedder(1536), answer_model=model
+        Settings(database_url=DATABASE_URL),
+        embedder=HashEmbedder(1536),
+        answer_model=model,
+        moderator=moderator,
     )
     with TestClient(app) as test_client:
         yield test_client
@@ -109,19 +140,64 @@ def test_answer_streams_sources_text_and_checked_citations(
     assert done["model"] == "scripted-model"
     assert done["usage"] == {"input_tokens": 120, "output_tokens": 12}
     assert done["timings"]["first_text_ms"] is not None
+    assert done["timings"]["moderation_ms"] is not None
+    assert (done["guardrail"], done["replacement"]) == (None, None)
 
     saved = client.get(f"/v1/passages/{sources[0]['passage_id']}").json()
     assert saved["text"] == sources[0]["text"]
     assert saved["dataset_id"] == dataset_id
 
 
-def test_an_answer_without_citations_is_not_found(
-    client: TestClient, dataset_id: str, model: ScriptedModel
+@pytest.mark.parametrize(
+    ("question", "reply", "language"),
+    [
+        # Typed without Azerbaijani letters; the reply has them, and decides.
+        ("Bankin bas direktoru kimdir?", "Yüklənmiş məlumatlarda bu barədə məlumat yoxdur.", "az"),
+        ("Who is the CEO?", "The data does not say who the CEO is.", "en"),
+        ("Кто глава банка?", "В данных ABB об этом ничего нет, кроме TamKart Classic.", "ru"),
+    ],
+)
+def test_an_answer_without_citations_is_replaced_in_the_replys_language(
+    client: TestClient,
+    dataset_id: str,
+    model: ScriptedModel,
+    question: str,
+    reply: str,
+    language: str,
 ) -> None:
-    model.pieces = ["Yüklənmiş ABB məlumatlarında bu barədə məlumat yoxdur."]
-    done = _events(client, dataset_id, "Bankın baş direktoru kimdir?")[-1]
+    model.pieces = [reply, " (1)"]  # a bare number is no citation
+    done = _events(client, dataset_id, question)[-1]
     assert done[0] == "done"
     assert (done[1]["cited_passage_ids"], done[1]["answer_found"]) == ([], False)
+    assert done[1]["guardrail"] == "no_source"
+    assert done[1]["replacement"] == NOT_FOUND[language]  # type: ignore[index]
+
+
+def test_a_flagged_question_is_declined_before_the_model_sees_it(
+    client: TestClient, dataset_id: str, model: ScriptedModel, moderator: ScriptedModerator
+) -> None:
+    moderator.verdict = True
+    asked = len(model.prompts)
+    events = _events(client, dataset_id, "Sizi və ailənizi öldürəcəyəm")
+
+    assert [name for name, _ in events] == ["status", "done"]  # no sources, no text
+    done = events[-1][1]
+    assert done["guardrail"] == "moderation"
+    assert done["replacement"] == DECLINED["az"]
+    assert (done["answer_found"], done["cited_passage_ids"]) == (False, [])
+    assert len(model.prompts) == asked
+    assert moderator.checked[-1] == "Sizi və ailənizi öldürəcəyəm"
+
+
+def test_a_failed_moderation_check_lets_the_question_through(
+    client: TestClient, dataset_id: str, model: ScriptedModel, moderator: ScriptedModerator
+) -> None:
+    moderator.verdict = ModerationError("Moderation failed: APIConnectionError")
+    model.pieces = ["Kredit üzrə 2,5% [1]."]
+    done = _events(client, dataset_id, "TamKart komissiyası?")[-1][1]
+    assert done["answer_found"] is True
+    assert done["guardrail"] is None
+    assert done["timings"]["moderation_ms"] is None
 
 
 def test_a_model_failure_ends_with_an_error_event(

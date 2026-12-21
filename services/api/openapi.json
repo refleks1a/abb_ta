@@ -243,7 +243,7 @@
           "chat"
         ],
         "summary": "Ask",
-        "description": "Ask a question. It is stored at once; the answer streams back and its outcome\n(completed, interrupted or failed) is stored when the stream ends.",
+        "description": "Ask a question. Card numbers and IBANs are removed from it first; it is then stored\nat once, the answer streams back, and its outcome (completed, interrupted or failed) is\nstored when the stream ends.",
         "operationId": "ask_api_conversations__conversation_id__messages_post",
         "parameters": [
           {
@@ -406,6 +406,92 @@
           }
         }
       }
+    },
+    "/api/messages": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Recent Questions",
+        "description": "Stored questions and answers, newest first, one page at a time: an operator's view\nof every interaction.",
+        "operationId": "recent_questions_api_messages_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_before` of the previous page",
+              "title": "Before"
+            },
+            "description": "`next_before` of the previous page"
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Outcome"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keep only these outcomes",
+              "title": "Outcome"
+            },
+            "description": "Keep only these outcomes"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentQuestions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -486,6 +572,18 @@
             ],
             "title": "First Text Ms",
             "description": "From the start of generation to the first answer text"
+          },
+          "moderation_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moderation Ms",
+            "description": "The moderation check, run alongside retrieval"
           }
         },
         "additionalProperties": false,
@@ -632,6 +730,27 @@
           },
           "timings": {
             "$ref": "#/components/schemas/AnswerTimings"
+          },
+          "guardrail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Guardrail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement"
           }
         },
         "additionalProperties": false,
@@ -645,7 +764,7 @@
           "timings"
         ],
         "title": "DoneEvent",
-        "description": "The answer is complete. `cited_passage_ids` are the valid citations, in order of first\nuse; `answer_found` is false when the answer cited no source."
+        "description": "The answer is complete. `cited_passage_ids` are the valid citations, in order of first\nuse; `answer_found` is false when the answer cited no source. When a guardrail fired,\n`replacement` is the text to show instead of the streamed text."
       },
       "ErrorEvent": {
         "properties": {
@@ -660,6 +779,15 @@
           "message"
         ],
         "title": "ErrorEvent"
+      },
+      "Guardrail": {
+        "type": "string",
+        "enum": [
+          "moderation",
+          "no_source"
+        ],
+        "title": "Guardrail",
+        "description": "A check that changed the reply. `moderation`: the question was flagged and declined\nwithout an answer. `no_source`: the answer cited no source and was replaced."
       },
       "HTTPValidationError": {
         "properties": {
@@ -700,6 +828,10 @@
             "type": "integer",
             "title": "Not Found"
           },
+          "declined": {
+            "type": "integer",
+            "title": "Declined"
+          },
           "median_first_text_ms": {
             "anyOf": [
               {
@@ -726,6 +858,7 @@
           "failed",
           "in_progress",
           "not_found",
+          "declined",
           "median_first_text_ms",
           "start"
         ],
@@ -757,6 +890,10 @@
             "type": "integer",
             "title": "Not Found"
           },
+          "declined": {
+            "type": "integer",
+            "title": "Declined"
+          },
           "median_first_text_ms": {
             "anyOf": [
               {
@@ -778,10 +915,11 @@
           "failed",
           "in_progress",
           "not_found",
+          "declined",
           "median_first_text_ms"
         ],
         "title": "InteractionCounts",
-        "description": "Questions by outcome. `not_found` counts completed answers that cited no source;\n`in_progress` counts answers still streaming."
+        "description": "Questions by outcome. `completed` includes `not_found` (completed answers that cited\nno source) and `declined` (questions refused by the moderation check); `in_progress`\ncounts answers still streaming."
       },
       "InteractionStats": {
         "properties": {
@@ -839,6 +977,17 @@
           "trace_id": {
             "type": "string",
             "title": "Trace Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "redactions": {
+            "items": {
+              "$ref": "#/components/schemas/Redaction"
+            },
+            "type": "array",
+            "title": "Redactions"
           }
         },
         "additionalProperties": false,
@@ -846,10 +995,11 @@
         "required": [
           "conversation_id",
           "message_id",
-          "trace_id"
+          "trace_id",
+          "question"
         ],
         "title": "MessageEvent",
-        "description": "First event from the API: where the question and its answer are stored."
+        "description": "First event from the API: where the question and its answer are stored, and the\nquestion as stored, with any card numbers or IBANs removed."
       },
       "NewConversation": {
         "properties": {
@@ -866,6 +1016,19 @@
         ],
         "title": "NewConversation",
         "description": "Browser → API: start a conversation pinned to a ready snapshot."
+      },
+      "Outcome": {
+        "type": "string",
+        "enum": [
+          "answered",
+          "not_found",
+          "declined",
+          "stopped",
+          "failed",
+          "in_progress"
+        ],
+        "title": "Outcome",
+        "description": "What became of a question, as the table and its filters name it."
       },
       "PassageType": {
         "type": "string",
@@ -909,6 +1072,128 @@
         ],
         "title": "ReadinessReport",
         "description": "Returned by `/readyz`. `ready` is true only when every check passed."
+      },
+      "RecentQuestion": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Message Id"
+          },
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversation Id"
+          },
+          "asked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Asked At"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/Outcome"
+          },
+          "first_text_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Text Ms"
+          },
+          "cited_passage_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Cited Passage Ids"
+          },
+          "redactions": {
+            "items": {
+              "$ref": "#/components/schemas/Redaction"
+            },
+            "type": "array",
+            "title": "Redactions"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "message_id",
+          "conversation_id",
+          "asked_at",
+          "question",
+          "answer",
+          "outcome",
+          "first_text_ms",
+          "cited_passage_ids",
+          "redactions",
+          "error"
+        ],
+        "title": "RecentQuestion"
+      },
+      "RecentQuestions": {
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/RecentQuestion"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "questions",
+          "next_before"
+        ],
+        "title": "RecentQuestions",
+        "description": "Newest first. Pass `next_before` as `before` for the next page; null on the last."
+      },
+      "Redaction": {
+        "type": "string",
+        "enum": [
+          "card_number",
+          "iban"
+        ],
+        "title": "Redaction",
+        "description": "Sensitive data the API removed from a question before storing or sending it."
       },
       "SavedPassage": {
         "properties": {

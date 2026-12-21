@@ -31,6 +31,7 @@ from abb_contracts.chat import (
     DeltaEvent,
     DoneEvent,
     ErrorEvent,
+    Guardrail,
     MessageEvent,
     SourcesEvent,
     StatusEvent,
@@ -78,12 +79,16 @@ def _sse(events: Script) -> bytes:
     return b"".join(encode_event(event) for event in events)
 
 
+SENT: list[dict[str, Any]] = []  # answer requests the API sent to the RAG service
+
+
 def _rag(answer: Callable[[], httpx.Response]) -> RagClient:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == f"/v1/snapshots/{DATASET_ID}":
             return httpx.Response(200, json=SNAPSHOT)
         if request.url.path == "/v1/answer":
             assert request.headers["X-Trace-Id"]
+            SENT.append(json.loads(request.content))
             return answer()
         return httpx.Response(404, json={"detail": "Not Found"})
 
@@ -257,7 +262,10 @@ async def test_a_stopped_answer_is_stored_as_interrupted(
     recorder = await _streaming_message(sessions)
     stream = _SlowStream()
     opening = MessageEvent(
-        conversation_id=recorder.conversation_id, message_id=recorder.message_id, trace_id="trace"
+        question="Komissiya?",
+        conversation_id=recorder.conversation_id,
+        message_id=recorder.message_id,
+        trace_id="trace",
     )
     frames = relay(stream, recorder, opening)  # type: ignore[arg-type]
 
@@ -363,3 +371,80 @@ async def test_unfinished_answers_are_failed_once_they_are_old(
     assert live is not None
     assert (stale.status, live.status) == ("failed", "streaming")
     assert stale.error
+
+
+async def test_card_numbers_and_ibans_never_leave_the_api(ask: Callable[..., Any]) -> None:
+    question = "Kartım 4111 1111 1111 1111 və hesabım GB82 WEST 1234 5698 7654 32 bloklanıb?"
+    cleaned = "Kartım [card number removed] və hesabım [IBAN removed] bloklanıb?"
+    response, [message] = await ask(
+        lambda: httpx.Response(200, content=_sse([DeltaEvent(text="Zəng edin [1]."), DONE])),
+        question=question,
+    )
+    opening = _frames(response.text)[0][1]
+    assert (opening["question"], opening["redactions"]) == (cleaned, ["card_number", "iban"])
+    assert (message.question, message.redactions) == (cleaned, ["card_number", "iban"])
+    assert SENT[-1]["question"] == cleaned
+
+
+async def test_a_replaced_answer_is_stored_with_the_models_text(ask: Callable[..., Any]) -> None:
+    replaced = DONE.model_copy(
+        update={
+            "cited_passage_ids": [],
+            "answer_found": False,
+            "guardrail": Guardrail.NO_SOURCE,
+            "replacement": "The uploaded ABB data doesn't contain an answer to this.",
+        }
+    )
+    _, [message] = await ask(
+        lambda: httpx.Response(200, content=_sse([DeltaEvent(text="Probably 3%."), replaced]))
+    )
+    assert message.status == "completed"
+    assert message.answer == "The uploaded ABB data doesn't contain an answer to this."
+    assert (message.model_answer, message.guardrail) == ("Probably 3%.", "no_source")
+
+
+async def test_recent_questions_page_and_filter_by_outcome(
+    ask: Callable[..., Any], database_url: str
+) -> None:
+    declined = DONE.model_copy(
+        update={
+            "cited_passage_ids": [],
+            "answer_found": False,
+            "guardrail": Guardrail.MODERATION,
+            "replacement": "I can't help with that.",
+        }
+    )
+    await ask(lambda: httpx.Response(200, content=_sse([DeltaEvent(text="2,5% [1]."), DONE])))
+    await ask(lambda: httpx.Response(200, content=_sse([declined])), question="Threat")
+    await ask(lambda: httpx.Response(200, content=_sse([ErrorEvent(message="failed")])))
+
+    app = create_app(Settings(database_url=database_url))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as api,
+    ):
+        first = (await api.get("/api/messages", params={"limit": 2})).json()
+        second = (
+            await api.get("/api/messages", params={"limit": 2, "before": first["next_before"]})
+        ).json()
+        only = (
+            await api.get("/api/messages", params=[("outcome", "declined"), ("outcome", "failed")])
+        ).json()
+        stats = (await api.get("/api/analytics/interactions", params={"bucket": "day"})).json()
+        too_many = await api.get("/api/messages", params={"limit": 101})
+        unknown = await api.get("/api/messages", params={"before": str(uuid4())})
+
+    newest = first["questions"] + second["questions"]
+    assert [item["outcome"] for item in newest[:3]] == ["failed", "declined", "answered"]
+    times = [item["asked_at"] for item in newest]
+    assert times == sorted(times, reverse=True)
+    assert len({item["message_id"] for item in newest}) == len(newest)  # pages do not overlap
+    assert {item["outcome"] for item in only["questions"]} == {"declined", "failed"}
+    assert newest[1]["answer"] == "I can't help with that."
+    assert stats["totals"]["declined"] >= 1
+    # Declined questions are not also counted as "not found".
+    assert (
+        stats["totals"]["completed"] >= stats["totals"]["not_found"] + stats["totals"]["declined"]
+    )
+    assert too_many.status_code == 422
+    assert unknown.status_code == 404

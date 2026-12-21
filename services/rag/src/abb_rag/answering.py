@@ -1,10 +1,14 @@
-"""Answer a question from one snapshot: retrieve, prompt, stream, check citations.
+"""Answer a question from one snapshot: screen, retrieve, prompt, stream, check citations.
 
-The model sees the top passages numbered [1]…[n] and cites them by number. After the
-stream ends, the numbers are mapped back to passage IDs; numbers that were never sent are
-dropped. An answer with no valid citation counts as "not found in the uploaded data".
+The question is screened by the moderation check while it is embedded and searched; a
+flagged question is declined before the answer model sees it. The model sees the top
+passages numbered [1]…[n] and cites them by number. After the stream ends, the numbers are
+mapped back to passage IDs; numbers that were never sent are dropped. An answer with no
+valid citation counts as "not found in the uploaded data", and its text is replaced by a
+fixed sentence, so an unsupported answer is never shown as fact.
 """
 
+import asyncio
 import logging
 import re
 import time
@@ -24,12 +28,14 @@ from abb_contracts.chat import (
     DeltaEvent,
     DoneEvent,
     ErrorEvent,
+    Guardrail,
     Source,
     SourcesEvent,
     StatusEvent,
     TokenUsage,
 )
 from abb_rag.embeddings import Embedder, EmbeddingError
+from abb_rag.guardrails import DECLINED, NOT_FOUND, ModerationError, Moderator, language_of
 from abb_rag.retrieval import nearest
 
 log = logging.getLogger(__name__)
@@ -134,6 +140,23 @@ def cited_numbers(text: str, available: int) -> list[int]:
     return numbers
 
 
+async def _screen(
+    moderator: Moderator, question: str, fields: dict[str, object]
+) -> tuple[bool, float | None]:
+    """Whether the question is flagged, and how long the check took. A failed check lets
+    the question through: blocking every question during an outage would hurt more."""
+    started = time.perf_counter()
+    try:
+        flagged = await moderator.flagged(question)
+    except ModerationError as exc:
+        log.warning(
+            "moderation unavailable; answering anyway",
+            extra={"fields": {**fields, "error": str(exc)}},
+        )
+        return False, None
+    return flagged, round((time.perf_counter() - started) * 1000, 1)
+
+
 async def answer_events(
     sessions: async_sessionmaker[AsyncSession],
     dataset_id: UUID,
@@ -142,21 +165,49 @@ async def answer_events(
     model: AnswerModel,
     passages: int,
     trace_id: str,
+    moderator: Moderator | None = None,
 ) -> AsyncIterator[Contract]:
     """The event stream for one answer. Never raises for expected failures: it ends with an
     `error` event instead. Closing it early (the client left) stops the model's stream."""
     fields: dict[str, object] = {"trace_id": trace_id, "dataset_id": str(dataset_id)}
     started = time.perf_counter()
     yield StatusEvent(stage=AnswerStage.SEARCHING)
+    screening = asyncio.create_task(_screen(moderator, question, fields)) if moderator else None
     try:
-        [vector] = await embedder.embed([question])
-        async with sessions() as session:
-            sources = await nearest(session, dataset_id, vector, passages)
-    except EmbeddingError as exc:
-        log.warning("answer failed in retrieval", extra={"fields": {**fields, "error": str(exc)}})
-        yield ErrorEvent(message=str(exc))
+        try:
+            [vector] = await embedder.embed([question])
+            async with sessions() as session:
+                sources = await nearest(session, dataset_id, vector, passages)
+        except EmbeddingError as exc:
+            log.warning(
+                "answer failed in retrieval", extra={"fields": {**fields, "error": str(exc)}}
+            )
+            yield ErrorEvent(message=str(exc))
+            return
+        retrieval_ms = (time.perf_counter() - started) * 1000
+        flagged, moderation_ms = await screening if screening else (False, None)
+    finally:
+        if screening and not screening.done():
+            screening.cancel()
+
+    if flagged:
+        log.info("question declined by moderation", extra={"fields": fields})
+        yield DoneEvent(
+            cited_passage_ids=[],
+            answer_found=False,
+            model=model.model,
+            prompt_version=PROMPT_VERSION,
+            usage=None,
+            timings=AnswerTimings(
+                retrieval_ms=round(retrieval_ms, 1),
+                generation_ms=0.0,
+                first_text_ms=None,
+                moderation_ms=moderation_ms,
+            ),
+            guardrail=Guardrail.MODERATION,
+            replacement=DECLINED[language_of(question)],
+        )
         return
-    retrieval_ms = (time.perf_counter() - started) * 1000
     yield SourcesEvent(sources=sources)
 
     yield StatusEvent(stage=AnswerStage.WRITING)
@@ -184,12 +235,17 @@ async def answer_events(
         if not finished:
             log.info("answer stopped before it finished", extra={"fields": fields})
 
-    numbers = cited_numbers("".join(parts), len(sources))
+    text = "".join(parts)
+    numbers = cited_numbers(text, len(sources))
     timings = AnswerTimings(
         retrieval_ms=round(retrieval_ms, 1),
         generation_ms=round((time.perf_counter() - generation_started) * 1000, 1),
         first_text_ms=round(first_text_ms, 1) if first_text_ms is not None else None,
+        moderation_ms=moderation_ms,
     )
+    # The reply's language, not the question's: people often type Azerbaijani without its
+    # special letters, but the model writes them.
+    replaced = not numbers
     done = DoneEvent(
         cited_passage_ids=[sources[number - 1].passage_id for number in numbers],
         answer_found=bool(numbers),
@@ -199,6 +255,8 @@ async def answer_events(
         if usage
         else None,
         timings=timings,
+        guardrail=Guardrail.NO_SOURCE if replaced else None,
+        replacement=NOT_FOUND[language_of(text or question)] if replaced else None,
     )
     log.info(
         "answer completed",

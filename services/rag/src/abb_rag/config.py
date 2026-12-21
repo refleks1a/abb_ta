@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     answer_max_output_tokens: int = Field(
         default=1000, description="Cap on answer tokens, including any reasoning tokens"
     )
+    moderation_model: str | None = Field(
+        default="omni-moderation-latest",
+        description="OpenAI moderation model that screens questions; empty turns screening off",
+    )
 
 
 @lru_cache

@@ -1,14 +1,25 @@
-"""Interaction analytics for the chart: questions over time by outcome."""
+"""Interaction analytics: questions over time by outcome, and the recent questions."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
+from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import text
+from sqlalchemy import ColumnElement, and_, or_, select, text, tuple_
 
 from abb_api.db import SessionDep
-from abb_contracts.analytics import Bucket, InteractionBucket, InteractionCounts, InteractionStats
+from abb_api.models import Message
+from abb_contracts.analytics import (
+    Bucket,
+    InteractionBucket,
+    InteractionCounts,
+    InteractionStats,
+    Outcome,
+    RecentQuestion,
+    RecentQuestions,
+)
+from abb_contracts.chat import Guardrail, Redaction
 
 router = APIRouter(tags=["analytics"])
 
@@ -18,7 +29,11 @@ _COUNTS = """
     count(*) FILTER (WHERE status = 'interrupted') AS interrupted,
     count(*) FILTER (WHERE status = 'failed') AS failed,
     count(*) FILTER (WHERE status = 'streaming') AS in_progress,
-    count(*) FILTER (WHERE status = 'completed' AND answer_found IS FALSE) AS not_found,
+    count(*) FILTER (
+        WHERE status = 'completed' AND answer_found IS FALSE
+        AND guardrail IS DISTINCT FROM 'moderation'
+    ) AS not_found,
+    count(*) FILTER (WHERE status = 'completed' AND guardrail = 'moderation') AS declined,
     percentile_cont(0.5) WITHIN GROUP (
         ORDER BY extract(epoch FROM first_token_at - asked_at) * 1000
     ) FILTER (WHERE first_token_at IS NOT NULL) AS median_first_text_ms
@@ -85,5 +100,79 @@ def _counts(row: Any) -> dict[str, Any]:
         "failed": row["failed"] or 0,
         "in_progress": row["in_progress"] or 0,
         "not_found": row["not_found"] or 0,
+        "declined": row["declined"] or 0,
         "median_first_text_ms": round(float(median)) if median is not None else None,
     }
+
+
+_DECLINED = Message.guardrail == Guardrail.MODERATION
+OUTCOMES: dict[Outcome, ColumnElement[bool]] = {
+    Outcome.ANSWERED: and_(Message.status == "completed", Message.answer_found.is_(True)),
+    Outcome.NOT_FOUND: and_(
+        Message.status == "completed",
+        Message.answer_found.is_(False),
+        Message.guardrail.is_distinct_from(Guardrail.MODERATION),
+    ),
+    Outcome.DECLINED: and_(Message.status == "completed", _DECLINED),
+    Outcome.STOPPED: Message.status == "interrupted",
+    Outcome.FAILED: Message.status == "failed",
+    Outcome.IN_PROGRESS: Message.status == "streaming",
+}
+
+
+def outcome_of(message: Message) -> Outcome:
+    """The same rules as `OUTCOMES`, for one loaded message."""
+    if message.status == "streaming":
+        return Outcome.IN_PROGRESS
+    if message.status == "interrupted":
+        return Outcome.STOPPED
+    if message.status == "failed":
+        return Outcome.FAILED
+    if message.guardrail == Guardrail.MODERATION:
+        return Outcome.DECLINED
+    return Outcome.ANSWERED if message.answer_found else Outcome.NOT_FOUND
+
+
+@router.get("/messages")
+async def recent_questions(
+    session: SessionDep,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    before: Annotated[UUID | None, Query(description="`next_before` of the previous page")] = None,
+    outcome: Annotated[list[Outcome] | None, Query(description="Keep only these outcomes")] = None,
+) -> RecentQuestions:
+    """Stored questions and answers, newest first, one page at a time: an operator's view
+    of every interaction."""
+    query = select(Message).order_by(Message.asked_at.desc(), Message.id.desc())
+    if outcome:
+        query = query.where(or_(*(OUTCOMES[value] for value in outcome)))
+    if before is not None:
+        anchor = await session.get(Message, before)
+        if anchor is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such message.")
+        query = query.where(
+            tuple_(Message.asked_at, Message.id) < tuple_(anchor.asked_at, anchor.id)
+        )
+    rows = list((await session.scalars(query.limit(limit + 1))).all())
+    page = rows[:limit]
+    return RecentQuestions(
+        questions=[_recent(message) for message in page],
+        next_before=page[-1].id if len(rows) > limit else None,
+    )
+
+
+def _recent(message: Message) -> RecentQuestion:
+    first_text = message.first_token_at
+    return RecentQuestion(
+        message_id=message.id,
+        conversation_id=message.conversation_id,
+        asked_at=message.asked_at,
+        question=message.question,
+        answer=message.answer,
+        outcome=outcome_of(message),
+        first_text_ms=round((first_text - message.asked_at).total_seconds() * 1000)
+        if first_text
+        else None,
+        cited_passage_ids=message.cited_passage_ids,
+        redactions=[Redaction(value) for value in message.redactions],
+        error=message.error,
+    )

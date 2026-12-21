@@ -70,3 +70,8 @@ class Message(Base):
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
     error: Mapped[str | None] = mapped_column(Text)
+    # Card numbers or IBANs removed from the question before it was stored.
+    redactions: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    # The guardrail that changed the reply, and the model's own text when it was replaced.
+    guardrail: Mapped[str | None] = mapped_column(Text)
+    model_answer: Mapped[str | None] = mapped_column(Text)

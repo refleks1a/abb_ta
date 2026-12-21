@@ -8,6 +8,7 @@ import pytest
 from abb_contracts.chat import Source
 from abb_contracts.snapshots import PassageType
 from abb_rag.answering import build_prompt, cited_numbers
+from abb_rag.guardrails import language_of
 
 
 @pytest.mark.parametrize(
@@ -45,3 +46,18 @@ def test_prompt_numbers_sources_with_their_place_and_date() -> None:
     )
     assert prompt.endswith("\n\nQuestion: Komissiya nə qədərdir?")
     assert "(no sources were found)" in build_prompt("?", [])
+
+
+@pytest.mark.parametrize(
+    ("text", "language"),
+    [
+        ("Kredit kartında komissiya nə qədərdir?", "az"),
+        ("SWIFT kodu nedir?", "en"),  # Azerbaijani without its letters reads as English
+        ("What is the fee?", "en"),
+        ("Какая комиссия по карте?", "ru"),
+        ("Комиссия по TamKart Classic Visa: 2,5%", "ru"),  # Latin product names, still Russian
+        ("12345", "en"),
+    ],
+)
+def test_language_of(text: str, language: str) -> None:
+    assert language_of(text) == language

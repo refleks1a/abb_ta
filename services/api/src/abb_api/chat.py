@@ -94,6 +94,13 @@ class AnswerRecorder:
             "completed_at": datetime.now(UTC),
             "error": self.error,
         }
+        if done is not None and done.replacement is not None:
+            # A guardrail replaced the reply: store what was shown, and keep the model's text.
+            values |= {
+                "answer": done.replacement,
+                "model_answer": "".join(self.parts) or None,
+                "guardrail": done.guardrail,
+            }
         if done is not None:
             timings["rag"] = done.timings.model_dump()
             timings["prompt_version"] = done.prompt_version
@@ -119,6 +126,7 @@ class AnswerRecorder:
                     "status": self.status,
                     "answer_found": done.answer_found if done else None,
                     "model": done.model if done else None,
+                    "guardrail": done.guardrail if done else None,
                     **{key: value for key, value in timings.items() if key != "rag"},
                 }
             },

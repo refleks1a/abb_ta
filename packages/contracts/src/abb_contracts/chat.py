@@ -55,12 +55,30 @@ class AnswerStage(StrEnum):
     WRITING = "writing"
 
 
+class Redaction(StrEnum):
+    """Sensitive data the API removed from a question before storing or sending it."""
+
+    CARD_NUMBER = "card_number"
+    IBAN = "iban"
+
+
+class Guardrail(StrEnum):
+    """A check that changed the reply. `moderation`: the question was flagged and declined
+    without an answer. `no_source`: the answer cited no source and was replaced."""
+
+    MODERATION = "moderation"
+    NO_SOURCE = "no_source"
+
+
 class MessageEvent(Contract):
-    """First event from the API: where the question and its answer are stored."""
+    """First event from the API: where the question and its answer are stored, and the
+    question as stored, with any card numbers or IBANs removed."""
 
     conversation_id: UUID
     message_id: UUID
     trace_id: str
+    question: str
+    redactions: list[Redaction] = Field(default_factory=list)
 
 
 class StatusEvent(Contract):
@@ -86,11 +104,15 @@ class AnswerTimings(Contract):
     first_text_ms: float | None = Field(
         description="From the start of generation to the first answer text"
     )
+    moderation_ms: float | None = Field(
+        default=None, description="The moderation check, run alongside retrieval"
+    )
 
 
 class DoneEvent(Contract):
     """The answer is complete. `cited_passage_ids` are the valid citations, in order of first
-    use; `answer_found` is false when the answer cited no source."""
+    use; `answer_found` is false when the answer cited no source. When a guardrail fired,
+    `replacement` is the text to show instead of the streamed text."""
 
     cited_passage_ids: list[UUID]
     answer_found: bool
@@ -98,6 +120,8 @@ class DoneEvent(Contract):
     prompt_version: str
     usage: TokenUsage | None
     timings: AnswerTimings
+    guardrail: Guardrail | None = None
+    replacement: str | None = None
 
 
 class ErrorEvent(Contract):

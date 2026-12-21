@@ -58,6 +58,7 @@ async def answer(
         model,
         request.app.state.settings.answer_passages,
         trace_id,
+        request.app.state.moderator,
     )
     return StreamingResponse(_frames(events), media_type="text/event-stream", headers=SSE_HEADERS)
 

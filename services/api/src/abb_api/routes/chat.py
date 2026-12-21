@@ -10,6 +10,7 @@ from abb_api.chat import AnswerRecorder, relay
 from abb_api.db import SessionDep
 from abb_api.models import Conversation, Message
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
+from abb_api.redaction import redact
 from abb_api.routes.snapshots import forward
 from abb_contracts.chat import (
     AnswerEvent,
@@ -62,17 +63,20 @@ async def ask(
     session: SessionDep,
     rag: RagClientDep,
 ) -> StreamingResponse:
-    """Ask a question. It is stored at once; the answer streams back and its outcome
-    (completed, interrupted or failed) is stored when the stream ends."""
+    """Ask a question. Card numbers and IBANs are removed from it first; it is then stored
+    at once, the answer streams back, and its outcome (completed, interrupted or failed) is
+    stored when the stream ends."""
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such conversation.")
+    question, redactions = redact(body.question)
     trace_id = uuid4().hex
     message = Message(
         id=uuid4(),
         conversation_id=conversation.id,
         interaction_type="question",
-        question=body.question,
+        question=question,
+        redactions=list(redactions),
         status="streaming",
         trace_id=trace_id,
         asked_at=datetime.now(UTC),
@@ -85,7 +89,7 @@ async def ask(
     )
     try:
         stream = await rag.answer(
-            AnswerRequest(dataset_id=conversation.dataset_id, question=body.question), trace_id
+            AnswerRequest(dataset_id=conversation.dataset_id, question=question), trace_id
         )
     except RagRejectedError as exc:
         recorder.fail(exc.detail)
@@ -97,7 +101,11 @@ async def ask(
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "The RAG service is unavailable.") from exc
 
     opening = MessageEvent(
-        conversation_id=conversation.id, message_id=message.id, trace_id=trace_id
+        conversation_id=conversation.id,
+        message_id=message.id,
+        trace_id=trace_id,
+        question=question,
+        redactions=redactions,
     )
     return StreamingResponse(
         relay(stream, recorder, opening), media_type="text/event-stream", headers=SSE_HEADERS
