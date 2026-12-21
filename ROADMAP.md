@@ -22,7 +22,7 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
   - **Passed 2026-12-20 in Chrome.** The dataset was recovered after a reload with its checksum verified and indexed from the stored copy. "TamKart Classic kredit kartında komissiya nə qədərdir?" returns the labeled tariff row at rank 1.
   - **Coverage:** 3,558 pages, 138 documents and 3,894 service points.
   - **Size:** the export is 19.1 MiB; the browser copy is 2.35 M of 5.23 M characters.
-  - **Passages:** 19,809.
+  - **Passages:** 19,809 at acceptance; 19,502 after the 2026-12-21 review dropped letterless PDF fragments.
   - **Storage limitation:** the quota was measured in Chrome only.
 
 ## Day 3 — Deliver the first end-to-end demo

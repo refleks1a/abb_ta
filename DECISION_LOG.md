@@ -201,11 +201,12 @@ These entries record choices made before implementation. The checks in the last 
   - **Tables and terms:** split by row groups. Each group repeats the caption, header rows and footnotes, so "1 AZN" keeps its "domestic ATMs" qualifier.
   - **Service points:** one passage per branch or ATM, with localized labels. Distance questions will use the structured rows (Day 4).
   - **Embedding input:** page title, heading path, then the text. The saved passage text is kept separately for **View source**.
-  - **Result** (chunker version 3): 19,809 passages. That is 10,767 prose (average 854 characters), 3,894 service points (121), 2,849 table (505) and 2,299 FAQ (317). By language: az 8,541, en 6,253, ru 5,015.
+  - **Result** (chunker version 4): 19,502 passages. That is 10,693 prose (average 860 characters), 3,894 service points (121), 2,616 table (548) and 2,299 FAQ (317). By language: az 8,379, en 6,108, ru 5,015.
 - **Practice to keep or change** —
   - **Version 2:** a terms row longer than a passage was not split. One legal clause gave 3,404 characters.
   - **Version 3:** some PDF tables have a 900-character caption and a 1,000-character "header" that is really a clause. Repeating them made 2,400-character passages. A context line over 300 characters is now kept whole once and repeated only in short form.
   - **Overlap:** it comes on top of the limit, so prose reaches 1,647 characters.
+  - **Version 4** (from the review on 2026-12-21): a passage with no letters at all is dropped. Those were 307 PDF chart labels and page numbers (`31% / 69%`, `37`); they answer nothing, but their embedding input carries the page title, so they competed for search slots. Numbers next to words are kept.
 - **Follow-up** — Chunk size and overlap stay open until the Day 5 comparison on labeled cases.
 
 ## 2026-12-20 — Embeddings: reuse by input hash, store as they arrive, pace to the token limit
@@ -229,13 +230,40 @@ These entries record choices made before implementation. The checks in the last 
 
 ## 2026-12-20 — Freeze the export; dense cosine search is the baseline
 
-- **Context and evidence** — `data/exports/abb-2026-12-20.json`, SHA-256 `7bd85c33…` (full value in the report-pages entry). Indexed through the browser as snapshot `5533c18f-325d-4dcf-88a1-37e6a888bebd` (chunker version 3). `scripts/check_retrieval.py` asks each labeled question through `/api/search`.
+- **Context and evidence** — `data/exports/abb-2026-12-20.json`, SHA-256 `7bd85c33…` (full value in the report-pages entry). Indexed through the browser as snapshot `87e0ee80-b425-4e07-a5a9-8a653882d9a7` (chunker version 4). `scripts/check_retrieval.py` asks each labeled question through `/api/search`.
 - **Decision or observation** —
   - **Search:** exact cosine distance in pgvector, filtered by snapshot, with no index. The planned hybrid branch (`lexical` tsvector) is filled in but not queried yet.
   - **Quotes:** all five evidence quotes in the seed cases are present in the frozen export.
   - **Results:** 3 of 4 cases have their evidence at rank 1 (scores 0.62–0.75). The miss is `en-tamkart-classic-commission-language-gap`: an English question whose answer is only on the Azerbaijani page. All top 10 hits are English passages.
 - **Practice to keep or change** — Dense search alone does not cross languages here. A query is closer to same-language passages about the same card than to the other language's tariff row.
 - **Follow-up** — Day 4: hybrid retrieval, plus a cross-language step such as searching the page's other language versions. Measure it on this case and the new ones.
+
+## 2026-12-21 — Review of Days 1 and 2
+
+- **Context and evidence** — The user asked to proof-check everything built so far. The checks:
+  - **Clean clone:** the CI steps were run in a fresh clone.
+  - **Running stack:** readiness and migration heads.
+  - **Passage text:** markup, broken characters and boilerplate, checked by SQL.
+  - **Packing:** a Node round-trip test of the 15-bit packing, over every length from 0 to 3,000 bytes and a 5 MB buffer.
+  - **Citations:** the citation URLs, checked against the live site.
+  - **Search:** a query plan and the latency of search.
+  - **Code:** a read of ingestion, the upload and search routes, browser storage and the API proxy.
+  - **Assignment:** a check against the assignment's requirements.
+- **Decision or observation** —
+  - **Clean:**
+    - the clone passes every CI step;
+    - the history holds no API key, and `.env` and `data/` are untracked;
+    - passages hold no HTML, entities, replacement characters or script markers;
+    - repeated boilerplate is 1.8% of passages;
+    - packing round-trips at every length and detects truncation.
+  - **Service-network citations:** branch and ATM passages cite `/filiallar`, `/atm`, `/terminallar`, `/shobeler` and `/xaricde`. These pages load their lists at runtime, so the crawl has no entry for them, and their passages were titled with the raw URL. The URLs are real: they return 200 where an unknown path returns 404. They now carry localized titles (`Bankomatlar`, `Branches`, `Филиалы`). The English and Russian URLs redirect to the Azerbaijani page; that is the site's behavior.
+  - **Fixed:**
+    - letterless passages (see the chunking entry);
+    - "Index again" was offered for a copy whose checksum failed, and hidden after a failed send when an earlier snapshot ID was stored;
+    - the API turned the RAG service's stated 503 reasons ("OPENAI_API_KEY is not set") into a bare "unavailable"; it now forwards them.
+  - **Measured, not changed:** search takes 330–460 ms per warm request, including the OpenAI call that embeds the query. The exact scan reads all of a snapshot's vectors (about 120 MB of buffers) and takes about 0.36 s under `EXPLAIN ANALYZE` with five snapshots stored.
+- **Practice to keep or change** — The chat must appear only after a snapshot is ready: the assignment says "upon successful data processing".
+- **Follow-up** — Day 5: decide the vector index type from these latency numbers and the evaluation. Day 3: keep the chat hidden until a snapshot is ready.
 
 ## Entry template
 

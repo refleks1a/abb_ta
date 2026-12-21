@@ -2,12 +2,31 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-21 — Review of Days 1 and 2: four fixes, no blockers
+
+- **Resume here.** Day 3, as in the entry below. Start from snapshot `87e0ee80…`, and show the chat only once a snapshot is ready.
+- **Work completed.**
+  - **Chunker version 4:** passages with no letters are dropped.
+  - **Network pages:** branch and ATM pages get localized titles instead of their URLs.
+  - **"Index again":** offered only for a verified copy, and after a failed send.
+  - **API errors:** the API forwards the RAG service's stated 502 and 503 reasons.
+  - **Tests:** 2 new.
+- **Decisions.** See the [decision log](./DECISION_LOG.md): "Review of Days 1 and 2", plus updates to the chunking and frozen-export entries.
+- **Results.**
+  - **Checks:** the clean clone passes CI; no secrets are in the history; passage text is clean; packing round-trips.
+  - **Re-index:** through the browser, 19,502 passages in 92 s. 15,608 vectors were reused, and 3,885 inputs were embedded because the network titles changed.
+  - **Retrieval check:** unchanged, 3 of 4.
+- **Failures and recovery.** None during the review.
+- **Open items.**
+  - **Search speed:** exact search scans about 120 MB of vectors per query (0.33–0.46 s per request). This is input for the Day 5 index decision.
+  - **Language of links:** English and Russian service-network links open the Azerbaijani page.
+
 ## 2026-12-20 — Day 2 passed; the export is uploaded, stored in the browser, indexed and searchable
 
 - **Resume here.** Start Day 3: chat end to end.
   1. Choose the generation model and record it. The account lists gpt-4.1, gpt-4o, gpt-5.x and gpt-6.x.
   2. Add `POST /v1/answer` in the RAG service. It retrieves from the conversation's pinned snapshot, streams the answer and validates the cited passage IDs. Then add the API's conversation and message tables and its streaming proxy.
-  3. Start from the ready snapshot `5533c18f…` that is already in the local database; no new upload is needed. `scripts/check_retrieval.py` shows what retrieval returns for each labeled question.
+  3. Start from the ready snapshot `87e0ee80…` (chunker version 4) that is already in the local database; no new upload is needed. `scripts/check_retrieval.py` shows what retrieval returns for each labeled question.
 - **Work completed.**
   - **Contracts:** snapshot progress and errors; search request, hit and response.
   - **RAG service:**

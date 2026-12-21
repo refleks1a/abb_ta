@@ -47,7 +47,8 @@ Linked PDFs (tariffs, requisites, research) become pages of their own, with tabl
 
 - Split prose at heading and paragraph boundaries: up to 1,500 characters (about 500 tokens), with 150 characters of overlap when splitting a long section. A section under 450 characters absorbs its subsections.
 - Keep an FAQ question with its answer. Split long tariff tables and terms by row groups, repeating the caption, column headers and footnotes. A context line over 300 characters is kept whole once and repeated only in short form.
-- Make one passage per service point, so a branch or ATM can also be found by name or address.
+- Make one passage per service point, so a branch or ATM can also be found by name or address. The service-network pages load their lists at runtime and have no export entry, so they get localized titles ("Bankomatlar", "Branches").
+- Drop a passage with no letters at all, such as a chart label or page number from a PDF.
 - Embed the page title, heading path and passage text. Keep the source passage separately so **View source** can show the saved wording, page title, collection date, and live URL.
 - Reuse a vector when its input, model and dimensions match an earlier passage (`embedding_key`). Write vectors as they arrive so a failed run keeps them, and pace requests to the account's tokens-per-minute limit.
 
