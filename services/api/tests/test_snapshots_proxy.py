@@ -138,6 +138,21 @@ async def test_upload_refusal_keeps_the_rag_reason(
     assert response.json()["detail"] == "Not an ABB dataset export: pages: missing"
 
 
+async def test_a_stated_reason_for_503_reaches_the_browser(
+    make_api: Callable[[Handler], httpx.AsyncClient],
+) -> None:
+    reason = "Indexing is unavailable: OPENAI_API_KEY is not set for the RAG service."
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"detail": reason})
+
+    async with make_api(handler) as api:
+        response = await api.post("/api/snapshots", content=b"{}")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == reason
+
+
 async def test_search_is_forwarded_and_validated(
     make_api: Callable[[Handler], httpx.AsyncClient],
 ) -> None:

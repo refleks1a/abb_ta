@@ -86,21 +86,26 @@ class RagClient:
         response: httpx.Response, label: str, model: type[T], accept: set[int]
     ) -> T:
         if response.status_code not in accept:
-            if 400 <= response.status_code < 500:
-                raise RagRejectedError(response.status_code, _detail(response))
-            raise RagUnavailableError(f"{label}: HTTP {response.status_code}")
+            code, detail = response.status_code, _detail(response)
+            # A refusal, or a stated reason the service cannot do it now (no OpenAI key, quota
+            # exhausted): the browser should see the reason. A bare 5xx is an outage.
+            if 400 <= code < 500 or (code in {502, 503} and detail is not None):
+                raise RagRejectedError(code, detail or f"HTTP {code}")
+            raise RagUnavailableError(f"{label}: HTTP {code}")
         try:
             return model.model_validate_json(response.content)
         except ValidationError as exc:
             raise RagUnavailableError(f"{label}: response violates contract: {exc}") from exc
 
 
-def _detail(response: httpx.Response) -> str:
+def _detail(response: httpx.Response) -> str | None:
+    """FastAPI's `detail` message, when the response carries one."""
     try:
-        detail = response.json().get("detail")
+        body = response.json()
     except ValueError:
-        detail = None
-    return detail if isinstance(detail, str) else f"HTTP {response.status_code}"
+        return None
+    detail = body.get("detail") if isinstance(body, dict) else None
+    return detail if isinstance(detail, str) else None
 
 
 def create_http_client(base_url: str, timeout_seconds: float) -> httpx.AsyncClient:
