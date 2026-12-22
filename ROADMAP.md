@@ -91,7 +91,7 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 ## Day 5 — Complete refresh and measure the retrieval choices
 
 - Connect **Refresh from ABB** to the shared ingestion pipeline. Report progress, reuse an active job on repeat clicks, and reuse unchanged embeddings. Test success and interruption against an existing chat.
-- Run dense-only, hybrid, and hybrid-plus-reranking configurations on the frozen snapshot using the Python runner and Langfuse. Hold the other settings fixed. Compare top-five evidence coverage, citation and answer accuracy, time to first answer text, and token use. Review at least one individual failure.
+- Run dense-only and hybrid configurations (re-ranking was dropped on 2026-12-22, see the decision log) on the frozen snapshot using the Python runner and Langfuse. Hold the other settings fixed. Compare top-five evidence coverage, citation and answer accuracy, time to first answer text, and token use. Review at least one individual failure.
 - Add OpenTelemetry spans for retrieval and generation, plus Prometheus metrics for errors, stage latency, and interrupted streams. Record the chosen retrieval default and its evidence in the decision log.
 
 - [ ] **Acceptance check.** A failed refresh leaves an earlier citation usable. A successful refresh is selectable for a new chat. A reviewer can reproduce the retrieval comparison from the recorded configuration and inspect a trace explaining one result.
@@ -115,4 +115,4 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 
 ## If time gets tight
 
-Protect the assignment workflow first: scraping, browser upload and persistence, grounded chat through the two services, stored history, charts, Docker, and documentation. Use the Day 3 demo as the regression check. Time-box reranker tuning and dashboard polish before cutting into deployment verification or rehearsal. Record any deferred work and the evidence behind that choice in the decision log.
+Protect the assignment workflow first: scraping, browser upload and persistence, grounded chat through the two services, stored history, charts, Docker, and documentation. Use the Day 3 demo as the regression check. Time-box dashboard polish before cutting into deployment verification or rehearsal. Record any deferred work and the evidence behind that choice in the decision log.

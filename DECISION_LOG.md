@@ -644,7 +644,8 @@ These entries record choices made before implementation. The checks in the last 
   - **Three expected answers were reworded after a first run,** because they asked for more than the question did: a postcode, a POS terminal in a question about ATMs, and one definition of an eSIM. Graded with the original wording, hybrid gets 61 of 66 and dense 45; the models get 38 to 42 of 44, gpt-6-luna 40.
   - **Reasoning went through another API** (Responses), so its shorter wait may come from the API and not from the reasoning.
 - **Found on the way** — Under the first run, 12 dense answers failed with "database unavailable". PostgreSQL's parallel searches share memory, and Docker gives a container 64 MB, which ran out with eight people searching at once. Compose now gives it 256 MB; there were no failures after that.
-- **Follow-up** — The re-ranker is still to be compared. Day 6: the `holdout` cases, and the shared memory of Cloud SQL.
+- **No re-ranker** — Decided with the user: the planned trial of `BAAI/bge-reranker-v2-m3` is dropped. A re-ranker improves the order of what search found, and here the answer model already sees the evidence every time and answers correctly, though it is in the top five only 45 times of 66. It would add a 2.3 GB model, more memory and a wait to every question, for nothing these cases could show.
+- **Follow-up** — Day 6: the `holdout` cases, and the shared memory of Cloud SQL. Reconsider a re-ranker only if those cases show evidence that search found but ranked below the eight passages the model sees.
 
 ## 2026-12-22 — Azerbaijani typed without its own letters
 
