@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
@@ -22,6 +23,7 @@ from abb_rag.config import Settings
 from abb_rag.embeddings import EmbeddingError, HashEmbedder
 from abb_rag.main import create_app
 from abb_rag.migrate import alembic_config
+from abb_rag.routes import refresh as refresh_routes
 
 DATABASE_URL = os.environ.get("RAG_TEST_DATABASE_URL")
 pytestmark = [
@@ -271,3 +273,44 @@ def test_a_snapshot_from_before_exports_were_kept_gets_its_file_back(client: Tes
     code, again = upload(client, payload)
     assert (code, again["export_bytes"]) == (200, len(payload))
     assert client.get(f"/v1/snapshots/{dataset_id}/export").content == payload
+
+
+def test_on_cloud_run_a_refresh_starts_its_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One job per refresh, and a job that cannot be started fails the refresh at once."""
+    assert DATABASE_URL
+    name = "projects/p/locations/europe-west1/jobs/abb-refresh"
+    started: list[str] = []
+    settings = Settings(database_url=DATABASE_URL, refresh_job=name)
+
+    async def run_job(job: str) -> None:
+        started.append(job)
+        if len(started) > 1:
+            raise httpx.ConnectError("no such job")
+
+    monkeypatch.setattr(refresh_routes, "run_job", run_job)
+    with TestClient(create_app(settings, embedder=FailingEmbedder(1536))) as cloud:
+        first = _start(cloud)
+        assert _click(cloud)["job_id"] == first["job_id"]  # a second click
+        assert started == [name]
+        _claim(cloud)
+        cloud.post(f"/v1/refresh/{first['job_id']}/failure", json={"error": "done with it"})
+        failed = _click(cloud)
+    assert (failed["stage"], failed["error"]) == ("failed", "The refresh job could not be started.")
+
+
+def _click(client: TestClient) -> dict[str, Any]:
+    job: dict[str, Any] = client.post("/v1/refresh").json()
+    return job
+
+
+async def test_a_job_is_started_with_the_services_own_rights() -> None:
+    seen: list[httpx.Request] = []
+
+    def google(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"access_token": "ya29.test"})
+
+    await refresh_routes.run_job("projects/p/locations/l/jobs/j", httpx.MockTransport(google))
+    call = seen[-1]
+    assert str(call.url) == "https://run.googleapis.com/v2/projects/p/locations/l/jobs/j:run"
+    assert call.headers["authorization"] == "Bearer ya29.test"

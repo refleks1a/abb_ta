@@ -23,6 +23,7 @@ FIRST_TEXT = Histogram(
 ANSWER_SECONDS = Histogram(
     "abb_answer_seconds", "From the question to the end of the answer", buckets=SECONDS
 )
+LIMITED = Counter("abb_limited_total", "Requests refused by a usage limit", ["limit"])
 REQUESTS = Counter("abb_http_requests_total", "Requests", ["method", "route", "status"])
 
 # What the web instrumentation records about a visitor, under its old and new names.

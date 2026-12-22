@@ -141,3 +141,4 @@ class Passage(Base):
     embedding_key: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
     lexical: Mapped[str | None] = mapped_column(TSVECTOR)
+    cited: Mapped[bool] = mapped_column(default=False)  # by an answer; outlives its snapshot

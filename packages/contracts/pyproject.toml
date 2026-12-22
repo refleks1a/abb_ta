@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Typed JSON contracts shared by the scraper, application API, and RAG service"
 requires-python = ">=3.13"
 dependencies = [
+    "httpx>=0.29.0",
     "pydantic>=2.14.4",
 ]
 

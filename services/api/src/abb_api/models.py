@@ -51,6 +51,16 @@ class ClaimedGuest(Base):
     claimed_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class Usage(Base):
+    """How often something was used in one hour or day, for the usage limits."""
+
+    __tablename__ = "usage"
+
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    window_start: Mapped[datetime] = mapped_column(primary_key=True)
+    count: Mapped[int]
+
+
 class Message(Base):
     """One exchange: the user's question and the assistant's answer, with timings.
 

@@ -37,6 +37,7 @@ from abb_rag.chunking import (
 from abb_rag.embeddings import Embedder, EmbeddingError, embed_all, embedding_key
 from abb_rag.lexical import lexical_document
 from abb_rag.models import Dataset, Export, Page, Passage, ServicePoint
+from abb_rag.retention import retire_old
 
 log = logging.getLogger(__name__)
 
@@ -400,9 +401,15 @@ class Indexer:
     """Runs indexing in the background, one snapshot at a time, and keeps task references
     so they are not garbage-collected mid-run."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], embedder: Embedder) -> None:
+    def __init__(
+        self,
+        sessions: async_sessionmaker[AsyncSession],
+        embedder: Embedder,
+        keep_snapshots: int | None = None,
+    ) -> None:
         self.sessions = sessions
         self.embedder = embedder
+        self.keep_snapshots = keep_snapshots
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -414,6 +421,11 @@ class Indexer:
     async def _run(self, dataset_id: UUID, export: DatasetExport) -> None:
         async with self._lock:
             await index_snapshot(self.sessions, dataset_id, export, self.embedder)
+            if self.keep_snapshots:
+                try:
+                    await retire_old(self.sessions, self.keep_snapshots)
+                except Exception:  # the new snapshot is in use; the next one tries again
+                    log.exception("could not retire old snapshots")
 
     async def wait(self) -> None:
         """Wait for running and queued indexing (tests use this)."""

@@ -23,7 +23,9 @@ from rag_test_support import (
     upload,
     wait_ready,
 )
+from sqlalchemy import text
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from abb_contracts.chat import AnswerRequest
 from abb_rag import telemetry
@@ -766,8 +768,8 @@ def test_a_trace_shows_every_step_and_nothing_that_was_said(
     assert tree["search"] == ["search.embed", "search.keyword", "search.dense"] * 2
 
     said = json.dumps([dict(span.attributes or {}) for span in spans], ensure_ascii=False)
-    for text in ("Private", "gizli", "Secret", "30 AZN"):
-        assert text not in said
+    for words in ("Private", "gizli", "Secret", "30 AZN"):
+        assert words not in said
     # Nor who asked: the web instrumentation would note the caller's address and browser.
     [request] = [span for span in spans if span.name == "POST /v1/answer"]
     caller_facts = {k: v for k, v in (request.attributes or {}).items() if k in telemetry.VISITOR}
@@ -810,3 +812,21 @@ def test_a_position_never_reaches_a_trace(
     assert "places" in dumped
     assert "40.38123" not in dumped
     assert "49.80321" not in dumped
+
+
+def test_an_answer_marks_what_it_cites_so_that_it_outlives_the_snapshot(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    async def marked() -> set[str]:
+        engine = create_async_engine(DATABASE_URL or "")
+        async with engine.connect() as connection:
+            query = text("SELECT id FROM rag.passages WHERE cited AND dataset_id = :id")
+            found = {str(row.id) for row in await connection.execute(query, {"id": cards_id})}
+        await engine.dispose()
+        return found
+
+    before = asyncio.run(marked())
+    model.rounds = [["30 AZN [2]."]]
+    done = _events(client, cards_id, "Gold?")[-1][1]
+    assert len(done["cited_passage_ids"]) == 1
+    assert asyncio.run(marked()) == before | set(done["cited_passage_ids"])

@@ -28,7 +28,9 @@ def create_app(settings: Settings | None = None, keys: KeySource | None = None) 
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         telemetry.serve_metrics(resolved.metrics_port)
         engine = create_engine(resolved.database_url)
-        http = create_http_client(resolved.rag_url, resolved.rag_timeout_seconds)
+        http = create_http_client(
+            resolved.rag_url, resolved.rag_timeout_seconds, identity=resolved.rag_identity
+        )
         app.state.engine = engine
         app.state.sessionmaker = create_sessionmaker(engine)
         app.state.head_revision = head_revision()

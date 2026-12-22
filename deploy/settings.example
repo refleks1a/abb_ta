@@ -1,0 +1,17 @@
+# Copy to deploy/.env.deploy, which Git ignores, and fill in.
+
+# The Google Cloud project to deploy to, not the Firebase one.
+PROJECT=
+# Close to Neon's Frankfurt, at Cloud Run's lower price level.
+REGION=europe-west1
+
+# The owner's direct connection string from Neon: postgresql://…@ep-….aws.neon.tech/neondb?sslmode=require
+NEON_OWNER_URL=
+
+# The OpenAI key, the Firebase settings and APP_OPERATOR_IDS are read from the main .env.
+
+# Usage limits. A question costs about $0.0003, so 1,000 a day are at most $0.35.
+QUESTIONS_PER_HOUR_ADDRESS=60
+QUESTIONS_PER_DAY_PERSON=100
+QUESTIONS_PER_DAY_TOTAL=1000
+FILES_PER_HOUR_ADDRESS=20

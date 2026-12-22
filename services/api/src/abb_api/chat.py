@@ -23,6 +23,7 @@ import anyio
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from abb_api.limits import forget_old
 from abb_api.models import Conversation, Message
 from abb_api.rag_client import AnswerStream, RagUnavailableError
 from abb_api.telemetry import ANSWER_SECONDS, ANSWERS, FIRST_TEXT
@@ -308,6 +309,7 @@ async def sweep_stale(
     """Run `fail_stale` now and then every `every` seconds, until cancelled."""
     while True:
         try:
+            await forget_old(sessions)
             stale = await fail_stale(sessions)
             if stale:
                 log.warning(

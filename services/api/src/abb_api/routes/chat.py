@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from abb_api.chat import AnswerRecorder, recent_turns, relay, safety_identifier
 from abb_api.db import SessionDep
 from abb_api.identity import IdentityDep
+from abb_api.limits import QuestionLimit
 from abb_api.models import ClaimedGuest, Conversation, Message
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
 from abb_api.redaction import redact
@@ -59,6 +60,10 @@ async def create_conversation(
             status.HTTP_409_CONFLICT, "This guest's conversations have moved to an account."
         )
     snapshot = await forward(rag.get_snapshot(body.dataset_id))
+    if snapshot.status == SnapshotStatus.RETIRED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This data has been replaced. Use the current data."
+        )
     if snapshot.status != SnapshotStatus.READY:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Snapshot is {snapshot.status}.")
     conversation = Conversation(id=uuid4(), dataset_id=body.dataset_id, owner=identity.owner)
@@ -84,6 +89,7 @@ async def ask(
     session: SessionDep,
     rag: RagClientDep,
     identity: IdentityDep,
+    _: QuestionLimit,
 ) -> StreamingResponse:
     """Ask a question. Card numbers and IBANs are removed from it first; it is then stored
     at once, the answer streams back, and its outcome (completed, interrupted or failed) is

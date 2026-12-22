@@ -9,13 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from abb_contracts.base import Contract
-from abb_contracts.chat import AnswerEvent, AnswerRequest, encode_event
+from abb_contracts.chat import AnswerEvent, AnswerRequest, DoneEvent, encode_event
 from abb_rag.answer_model import AnswerModel
 from abb_rag.answering import AnswerService, answer_events
 from abb_rag.cards import load_catalog
 from abb_rag.config import Settings
 from abb_rag.db import SessionDep
 from abb_rag.places import has_points
+from abb_rag.retention import mark_cited
 from abb_rag.retrieval import HybridConfig, ready_dataset
 from abb_rag.routes.snapshots import EmbedderDep
 
@@ -82,10 +83,16 @@ async def answer(
     )
     trace_id = request.headers.get("x-trace-id") or uuid4().hex
     events = answer_events(service, body, cards, trace_id, located)
-    return StreamingResponse(_frames(events), media_type="text/event-stream", headers=SSE_HEADERS)
+    return StreamingResponse(
+        _frames(events, service), media_type="text/event-stream", headers=SSE_HEADERS
+    )
 
 
-async def _frames(events: AsyncGenerator[Contract]) -> AsyncGenerator[bytes]:
+async def _frames(
+    events: AsyncGenerator[Contract], service: AnswerService
+) -> AsyncGenerator[bytes]:
     async with aclosing(events):  # when the client leaves, stop the model at once
         async for event in events:
+            if isinstance(event, DoneEvent):  # before it is sent: the reader leaves after it
+                await mark_cited(service.sessions, event.cited_passage_ids)
             yield encode_event(event)

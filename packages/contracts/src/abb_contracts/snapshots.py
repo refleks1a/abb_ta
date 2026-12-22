@@ -12,6 +12,7 @@ class SnapshotStatus(StrEnum):
     INDEXING = "indexing"
     READY = "ready"
     FAILED = "failed"
+    RETIRED = "retired"  # replaced; only cited passages remain, for the conversations on it
 
 
 class SnapshotSource(StrEnum):

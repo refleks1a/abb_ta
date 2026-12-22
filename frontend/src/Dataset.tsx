@@ -316,6 +316,9 @@ function IndexStatus({
   if (!hasId) return <span className="muted">not indexed yet</span>
   if (missing) return <span className="error">the server no longer has this snapshot</span>
   if (!snapshot) return <span className="muted">checking…</span>
+  if (snapshot.status === 'retired') {
+    return <span className="muted">replaced by newer data; answers given from it stay</span>
+  }
   if (snapshot.status === 'failed') return <span className="error">{snapshot.error ?? 'failed'}</span>
   if (snapshot.status === 'indexing') {
     const total = snapshot.passage_count

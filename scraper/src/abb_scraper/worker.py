@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 
 from abb_contracts.export import CrawlReport, DatasetExport
+from abb_contracts.google_identity import ServiceIdentity
 from abb_contracts.refresh import (
     CrawlFailure,
     CrawlProgress,
@@ -31,6 +32,7 @@ from abb_scraper.documents import DocumentConfig
 
 log = logging.getLogger("abb_scraper.worker")
 
+CLAIM_TRIES = 12  # for a job: a minute for a sleeping RAG service to wake up
 HANDOVER_TRIES = 20  # with the pauses between them, close to the two minutes a job may be silent
 
 type Crawl = Callable[
@@ -48,6 +50,7 @@ class WorkerConfig:
     cache_dir: Path = Path("data/cache/documents")
     limit: int | None = None
     once: bool = False
+    identity: bool = False  # send a Google identity token, as the RAG service is private there
     poll_seconds: float = 5
     report_seconds: float = 5
 
@@ -58,6 +61,7 @@ class WorkerConfig:
             cache_dir=Path(os.environ.get("REFRESH_CACHE_DIR") or cls.cache_dir),
             limit=int(os.environ.get("REFRESH_LIMIT") or 0) or None,
             once=os.environ.get("REFRESH_ONCE") == "1",
+            identity=os.environ.get("REFRESH_IDENTITY") == "1",
         )
 
     def crawl(self) -> Crawl:
@@ -72,26 +76,31 @@ async def run(
 ) -> None:
     """Work on refreshes as they come, or on at most one with `once` (a Cloud Run job)."""
     async with httpx.AsyncClient(
-        base_url=config.rag_url, transport=transport, timeout=httpx.Timeout(10, read=120)
+        base_url=config.rag_url,
+        transport=transport,
+        timeout=httpx.Timeout(10, read=120),
+        auth=ServiceIdentity(config.rag_url) if config.identity else None,
     ) as rag:
+        unanswered = 0
         while True:
-            job = await _claim(rag)
+            try:
+                response = await rag.post("/v1/refresh/claim")
+                response.raise_for_status()
+            except httpx.HTTPError as exc:  # restarting, or not up yet: ask again later
+                unanswered += 1
+                log.info("the RAG service is not answering: %s", type(exc).__name__)
+                if config.once and unanswered >= CLAIM_TRIES:
+                    raise  # a job that ends in an error shows as failed
+                await asyncio.sleep(config.poll_seconds)
+                continue
+            unanswered = 0
+            job = RefreshStatus.model_validate_json(response.content).job
             if job is not None:
                 await work(rag, job, config, collect)
             if config.once:
                 return
             if job is None:
                 await asyncio.sleep(config.poll_seconds)
-
-
-async def _claim(rag: httpx.AsyncClient) -> RefreshJob | None:
-    try:
-        response = await rag.post("/v1/refresh/claim")
-        response.raise_for_status()
-        return RefreshStatus.model_validate_json(response.content).job
-    except httpx.HTTPError as exc:  # restarting, or not up yet: ask again later
-        log.info("the RAG service is not answering: %s", type(exc).__name__)
-        return None
 
 
 async def work(
@@ -109,7 +118,7 @@ async def work(
         while True:
             try:
                 response = await rag.post(f"{path}/progress", json=now.model_dump(mode="json"))
-            except httpx.TransportError:
+            except httpx.HTTPError:
                 pass  # the RAG service may be restarting; it waits two minutes for us
             else:
                 if response.status_code == 409:
@@ -161,7 +170,7 @@ async def _hand_over(
             if not response.is_server_error:
                 return response
             problem = str(response.status_code)
-        except httpx.TransportError as exc:
+        except httpx.HTTPError as exc:
             problem = type(exc).__name__
         log.warning("handing over failed (%s); trying again", problem)
         await asyncio.sleep(config.report_seconds)

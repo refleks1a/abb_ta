@@ -17,7 +17,7 @@ from abb_scraper.worker import WorkerConfig, run
 
 NOW = datetime(2026, 12, 22, tzinfo=UTC)
 JOB_ID = str(uuid4())
-CONFIG = WorkerConfig(rag_url="http://rag", once=True, report_seconds=0.01)
+CONFIG = WorkerConfig(rag_url="http://rag", once=True, report_seconds=0.01, poll_seconds=0.01)
 Count = Callable[[CrawlStep, int, int], None]
 
 
@@ -156,7 +156,22 @@ async def test_without_work_or_without_a_service_it_waits() -> None:
     def down(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("not up yet", request=request)
 
-    await asyncio.wait_for(run(CONFIG, collect, httpx.MockTransport(down)), 5)
+    with pytest.raises(httpx.ConnectError):  # a job must not look successful then
+        await asyncio.wait_for(run(CONFIG, collect, httpx.MockTransport(down)), 5)
+
+
+async def test_a_job_waits_for_a_service_that_is_waking_up() -> None:
+    rag, asleep = Rag(), 3
+
+    def waking(request: httpx.Request) -> httpx.Response:
+        nonlocal asleep
+        if asleep:
+            asleep -= 1
+            return httpx.Response(503)
+        return rag(request)
+
+    await asyncio.wait_for(run(CONFIG, _collected, httpx.MockTransport(waking)), 5)
+    assert len(rag.exports) == 1
 
 
 def test_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -43,7 +43,7 @@ def create_app(
         app.state.sessionmaker = sessions
         app.state.head_revision = head_revision()
         backend = embedder or _openai_embedder(resolved)
-        app.state.indexer = Indexer(sessions, backend) if backend else None
+        app.state.indexer = Indexer(sessions, backend, resolved.keep_snapshots) if backend else None
         app.state.answer_model = answer_model or _openai_answer_model(resolved)
         app.state.moderator = moderator or _openai_moderator(resolved)
         try:

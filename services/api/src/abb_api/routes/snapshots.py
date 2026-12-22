@@ -8,6 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from abb_api.identity import IdentityDep, OperatorDep
+from abb_api.limits import FileLimit, QuestionLimit
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
 from abb_contracts.refresh import RefreshJob, RefreshStatus
 from abb_contracts.snapshots import (
@@ -46,7 +47,11 @@ async def list_snapshots(rag: RagClientDep) -> SnapshotList:
     responses={200: {"description": "The same file was already indexed or is indexing"}},
 )
 async def upload_snapshot(
-    request: Request, response: Response, rag: RagClientDep, identity: IdentityDep
+    request: Request,
+    response: Response,
+    rag: RagClientDep,
+    identity: IdentityDep,
+    _: FileLimit,
 ) -> SnapshotSummary:
     """Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready.
     Anyone can upload an export that is already indexed; with accounts, only an operator can
@@ -75,7 +80,7 @@ async def get_snapshot(dataset_id: UUID, rag: RagClientDep) -> SnapshotSummary:
 
 
 @router.get("/snapshots/{dataset_id}/export", response_class=Response)
-async def get_export(dataset_id: UUID, rag: RagClientDep) -> Response:
+async def get_export(dataset_id: UUID, rag: RagClientDep, _: FileLimit) -> Response:
     """The export a snapshot was built from, for a browser that does not have it yet. The
     chat opens on a dataset in the browser, so this is how it moves to newer data."""
     snapshot = await forward(rag.get_snapshot(dataset_id))
@@ -117,7 +122,7 @@ async def list_cards(
 
 
 @router.post("/search")
-async def search(body: SearchRequest, rag: RagClientDep) -> SearchResponse:
+async def search(body: SearchRequest, rag: RagClientDep, _: QuestionLimit) -> SearchResponse:
     """Passage search over a snapshot (the default one when none is given): hybrid by
     default, or dense only with `mode: dense`."""
     return await forward(rag.search(body))

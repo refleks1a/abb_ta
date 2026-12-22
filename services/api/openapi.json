@@ -2439,7 +2439,8 @@
         "enum": [
           "indexing",
           "ready",
-          "failed"
+          "failed",
+          "retired"
         ],
         "title": "SnapshotStatus"
       },

@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     database_url: str = Field(description="SQLAlchemy URL for the app_svc role, asyncpg driver")
     rag_url: str = "http://localhost:8001"
     rag_timeout_seconds: float = 10.0
+    rag_identity: bool = Field(
+        default=False,
+        description="Send a Google identity token to the RAG service, which is private on "
+        "Cloud Run",
+    )
     static_dir: Path | None = Field(
         default=None, description="Built frontend to serve at /, when present"
     )
@@ -30,7 +35,29 @@ class Settings(BaseSettings):
         default="", description="Account IDs of the operators, separated by commas"
     )
 
-    @field_validator("static_dir", "firebase_project_id", "metrics_port", mode="before")
+    # Usage limits for a public app. Unset, as in a local run, there are none.
+    questions_per_hour_address: int | None = Field(default=None, ge=1)
+    questions_per_day_person: int | None = Field(default=None, ge=1)
+    questions_per_day_total: int | None = Field(default=None, ge=1)
+    files_per_hour_address: int | None = Field(
+        default=None, ge=1, description="Exports uploaded or downloaded"
+    )
+    trusted_proxies: int = Field(
+        default=0,
+        ge=0,
+        description="Proxies in front that append to X-Forwarded-For: 1 on Cloud Run",
+    )
+
+    @field_validator(
+        "static_dir",
+        "firebase_project_id",
+        "metrics_port",
+        "questions_per_hour_address",
+        "questions_per_day_person",
+        "questions_per_day_total",
+        "files_per_hour_address",
+        mode="before",
+    )
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value  # Compose passes unset variables as ""

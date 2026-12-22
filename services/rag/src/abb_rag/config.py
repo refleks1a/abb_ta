@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,6 +59,17 @@ class Settings(BaseSettings):
     metrics_port: int | None = Field(
         default=None, description="Serve Prometheus metrics on this port; unset turns them off"
     )
+    keep_snapshots: int | None = Field(
+        default=None,
+        ge=1,
+        description="Ready snapshots to keep; older ones are retired when a new one is "
+        "published, and keep only their cited passages. Unset keeps everything",
+    )
+    refresh_job: str | None = Field(
+        default=None,
+        description="The Cloud Run job to start for a refresh, as projects/…/locations/…/jobs/…. "
+        "Unset, a worker that is always running is expected to ask for work",
+    )
     refresh_min_share: float = Field(
         default=0.8,
         ge=0,
@@ -69,6 +80,11 @@ class Settings(BaseSettings):
         default="omni-moderation-latest",
         description="OpenAI moderation model that screens questions; empty turns screening off",
     )
+
+    @field_validator("keep_snapshots", "refresh_job", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        return None if value == "" else value  # Compose passes unset variables as ""
 
 
 @lru_cache

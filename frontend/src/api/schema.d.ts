@@ -1078,7 +1078,7 @@ export interface components {
          * SnapshotStatus
          * @enum {string}
          */
-        SnapshotStatus: "indexing" | "ready" | "failed";
+        SnapshotStatus: "indexing" | "ready" | "failed" | "retired";
         /**
          * SnapshotSummary
          * @description One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.

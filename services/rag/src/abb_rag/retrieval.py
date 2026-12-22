@@ -62,6 +62,12 @@ async def ready_dataset(session: AsyncSession, dataset_id: UUID, embedder: Embed
     dataset = await session.get(Dataset, dataset_id)
     if dataset is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such snapshot.")
+    if dataset.status == SnapshotStatus.RETIRED:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This conversation's data has been replaced by newer data. Its answers and sources "
+            "stay; start a new conversation to ask more.",
+        )
     if dataset.status != SnapshotStatus.READY:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Snapshot is {dataset.status}.")
     if (dataset.embedding_model, dataset.embedding_dimensions) != (

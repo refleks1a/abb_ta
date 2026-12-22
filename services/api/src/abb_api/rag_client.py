@@ -10,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from abb_contracts.base import Contract
 from abb_contracts.chat import AnswerRequest, SavedPassage, decode_event
+from abb_contracts.google_identity import ServiceIdentity
 from abb_contracts.health import ReadinessReport
 from abb_contracts.refresh import RefreshJob, RefreshStatus
 from abb_contracts.snapshots import (
@@ -208,9 +209,12 @@ def _detail(response: httpx.Response) -> str | None:
 KEEPALIVE_SECONDS = 20.0
 
 
-def create_http_client(base_url: str, timeout_seconds: float) -> httpx.AsyncClient:
+def create_http_client(
+    base_url: str, timeout_seconds: float, *, identity: bool = False
+) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         base_url=base_url,
+        auth=ServiceIdentity(base_url) if identity else None,
         timeout=httpx.Timeout(timeout_seconds),
         limits=httpx.Limits(keepalive_expiry=KEEPALIVE_SECONDS),
     )

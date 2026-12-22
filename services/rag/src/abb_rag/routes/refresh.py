@@ -1,10 +1,13 @@
 """Refresh from ABB: start one and follow it (the API), and work on it (the crawler)."""
 
 import asyncio
+import logging
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
+from abb_contracts.google_identity import access_token
 from abb_contracts.refresh import (
     CrawlFailure,
     CrawlProgress,
@@ -26,18 +29,42 @@ from abb_rag.ingestion import (
 from abb_rag.models import Refresh
 from abb_rag.routes.snapshots import IndexerDep, default_dataset, read_body
 
+log = logging.getLogger(__name__)
+
 router = APIRouter(tags=["refresh"], prefix="/refresh")
 
 STOP = "This refresh is no longer running; stop."
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
-async def start_refresh(session: SessionDep, response: Response, _: IndexerDep) -> RefreshJob:
+async def start_refresh(
+    session: SessionDep, request: Request, response: Response, _: IndexerDep
+) -> RefreshJob:
     """Start a refresh, or return the one that is running (200)."""
     job, new = await refresh.start(session)
     if not new:
         response.status_code = status.HTTP_200_OK
+        return refresh.as_job(job)
+    cloud_job: str | None = request.app.state.settings.refresh_job
+    if cloud_job:
+        try:
+            await run_job(cloud_job)
+        except httpx.HTTPError as exc:
+            log.warning("could not start %s: %s", cloud_job, exc)
+            await refresh.fail(session, job, "The refresh job could not be started.")
     return refresh.as_job(job)
+
+
+async def run_job(name: str, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    """Start a Cloud Run job. It asks for work like any worker, does it, and ends."""
+    token = await access_token(transport)
+    async with httpx.AsyncClient(transport=transport, timeout=15) as http:
+        response = await http.post(
+            f"https://run.googleapis.com/v2/{name}:run",
+            headers={"Authorization": f"Bearer {token}"},
+            json={},
+        )
+        response.raise_for_status()
 
 
 @router.get("")

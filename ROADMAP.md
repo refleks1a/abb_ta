@@ -99,7 +99,7 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 
 ## Day 6 — Deploy and verify the reviewer experience
 
-- Deploy the public application and private RAG service to Cloud Run, provision Cloud SQL with pgvector, and run refresh as a Cloud Run Job. Protect ingestion actions with operator accounts (Day 4b), and preload a real snapshot. Add the Cloud Run address to Firebase's allowed domains.
+- Deploy the public application and private RAG service to Cloud Run, with PostgreSQL and pgvector on Neon instead of Cloud SQL (decided on 2026-12-22, see the decision log), and run refresh as a Cloud Run Job. Protect ingestion actions with operator accounts (Day 4b), and preload a real snapshot. Add the Cloud Run address to Firebase's allowed domains.
 - Set usage limits per IP address and per account, plus a daily total. A guest ID alone can be reset by clearing browser storage.
 - Test streaming through the hosted URL. Inspect logs and metrics for a completed request and a failed job. Check that a reviewer can open chat, compare cards, inspect sources, and view charts.
 - Run the reserved evaluation cases against the chosen configuration. Record observed limitations and deployed retrieval latency.

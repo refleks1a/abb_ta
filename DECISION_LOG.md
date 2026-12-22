@@ -684,6 +684,19 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Test what a library adds, not only what our code writes: the trace test looked for the question's text and missed the address beside it.
 - **Follow-up** — Whether GitHub's own CI run passes was not visible from here (the repository is private); its steps pass locally.
 
+## 2026-12-22 — Host on Cloud Run and Neon, for free
+
+- **Context and evidence** — The user asked for current prices and free options. Cloud SQL, the original plan, is billed around the clock: about $9 a month for its smallest shared machine and $27 for the next. Read on the providers' pages on 2026-12-22: Cloud Run gives 180,000 vCPU-seconds and 2 million requests a month free, Neon 1 GB and 100 compute hours. Supabase gives 500 MB and pauses after a week; Render's free machine has 0.1 CPU and no private services; Hugging Face asks a paid plan for Docker.
+- **Decision or observation** — Decided with the user: Cloud Run and Neon. PostgreSQL stays PostgreSQL, so moving to Cloud SQL would mean another connection string.
+- **What had to change for it** —
+  - **Room:** a snapshot takes about 230 MB. With `RAG_KEEP_SNAPSHOTS` older ones are retired when a new one is published: the passages that answers cited stay, so every citation still opens, and the rest goes. Rehearsed with four full snapshots: the database levels off at 727 MB.
+  - **Usage limits** by address, by person and in total, counted in the database. The address is stored as a keyed hash for two days. Thirty requests at once against a limit of seven let exactly seven through.
+  - **The refresh is a job** that a click starts, as a waiting worker would use up the free hours.
+  - **Identity tokens** between the services, since the RAG service is private. No key is stored for them.
+  - **One RAG instance that keeps its CPU:** indexing goes on after the request, and a second instance would mark it as interrupted.
+- **Results** — The deployment scripts were tried against a throwaway database whose owner is no superuser, as on Neon, and a stand-in for `gcloud`: they can be repeated, no secret is on a command line, and neither service can read the other's tables.
+- **Follow-up** — Not measured yet: search speed on Neon, and the first question after a quiet period, when both have to wake up. If it is too slow, Cloud SQL.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson
