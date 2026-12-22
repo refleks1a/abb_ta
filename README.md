@@ -89,6 +89,9 @@ Three guardrails apply to every question:
 | `POST /api/conversations` | Start a conversation pinned to a ready snapshot: `{"dataset_id": "…"}` |
 | `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`, with `"compare": ["card id", "card id"]` to compare cards directly, or `"location": {"latitude": …, "longitude": …}` when the user shares it; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, `comparison` and `row` for a table, or `places` for branches and ATMs, then `done` or `error`). `message` carries the question as stored; `done` carries a `replacement` when a guardrail changed the reply |
 | `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |
+| `GET /api/conversations`, `GET /api/conversations/{id}` | The caller's own conversations, latest first, and one of them in full |
+| `GET /api/me`, `POST /api/me/claim` | Who the caller is; move a guest's conversations (`X-Guest-Id`) to the account that is signed in |
+| `GET /api/config`, `GET /api/export` | The page's public settings; the current export, when one is offered |
 | `GET /api/analytics/interactions` | Questions per `hour` or `day` in time zone `tz` over the last `days`, by outcome |
 | `GET /api/messages` | Stored questions and answers, newest first: `limit` (1–100), `before` (the previous page's `next_before`), any number of `outcome` filters |
 
@@ -99,6 +102,27 @@ The brief asks for a Docker image and for microservices, so each service has its
 The database is published on `127.0.0.1:5433` so it doesn't clash with a local
 Postgres on 5432. The RAG service has no host port. As on Cloud Run, only the API can
 reach it.
+
+### Accounts (optional)
+
+Without Firebase settings there are no accounts and everything is open, which suits a local
+run. With the four `APP_FIREBASE_*` settings in `.env`:
+
+- **Guests** use the app without signing in. A random ID in their browser owns their
+  conversations, listed under **My conversations**.
+- **Signing in**, with Google or email, moves the guest's conversations to the account, where
+  any device can read them. Asking more needs the same dataset uploaded in that browser.
+- **Operators**, listed in `APP_OPERATOR_IDS`, also see everyone's questions, the chart and the
+  service sections, and are the only ones who can index a new export. Anyone can upload an
+  export that is already indexed; `APP_EXPORT_FILE` offers one for download.
+
+To set it up: create a [Firebase](https://console.firebase.google.com) project; under
+Authentication, turn on Google and Email/Password, and add `127.0.0.1` to the authorized
+domains; register a web app and copy its config into `.env`. Then sign in, copy your account ID
+from the menu into `APP_OPERATOR_IDS`, and run `docker compose up -d`.
+
+The server checks each sign-in token against Google's public keys. It stores the account ID,
+never an email or a name, and only a hash of a guest's ID.
 
 ## Scrape abb-bank.az
 

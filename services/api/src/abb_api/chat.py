@@ -23,7 +23,7 @@ import anyio
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from abb_api.models import Message
+from abb_api.models import Conversation, Message
 from abb_api.rag_client import AnswerStream, RagUnavailableError
 from abb_contracts.chat import (
     MAX_TURN_ANSWER,
@@ -50,11 +50,12 @@ STALE_AFTER = timedelta(minutes=5)
 SWEEP_EVERY_SECONDS = 60
 
 
-def safety_identifier(conversation_id: UUID) -> str:
+def safety_identifier(conversation: Conversation) -> str:
     """A stable name for the asker that reveals nothing about them, sent to OpenAI so any
-    misuse is attributed to that one asker. It names the conversation until accounts exist
-    (Day 4b), then the account."""
-    return hashlib.sha256(f"abb-assistant:{conversation_id}".encode()).hexdigest()[:32]
+    misuse is attributed to that one asker: the account or guest, or the conversation when it
+    has no owner."""
+    asker = conversation.owner or str(conversation.id)
+    return hashlib.sha256(f"abb-assistant:{asker}".encode()).hexdigest()[:32]
 
 
 async def recent_turns(session: AsyncSession, conversation_id: UUID) -> list[PastTurn]:

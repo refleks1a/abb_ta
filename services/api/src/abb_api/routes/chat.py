@@ -6,10 +6,13 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from abb_api.chat import AnswerRecorder, recent_turns, relay, safety_identifier
 from abb_api.db import SessionDep
-from abb_api.models import Conversation, Message
+from abb_api.identity import IdentityDep
+from abb_api.models import ClaimedGuest, Conversation, Message
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
 from abb_api.redaction import redact
 from abb_api.routes.snapshots import forward
@@ -28,6 +31,7 @@ log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["chat"])
 
+MAX_TITLE = 200
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 STREAM_DESCRIPTION = (
     "Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`… (or "
@@ -36,15 +40,27 @@ STREAM_DESCRIPTION = (
 )
 
 
+async def _is_claimed(session: AsyncSession, owner: str) -> bool:
+    query = select(ClaimedGuest.owner).where(ClaimedGuest.owner == owner)
+    return (await session.scalars(query)).first() is not None
+
+
 @router.post("/conversations", status_code=status.HTTP_201_CREATED)
 async def create_conversation(
-    body: NewConversation, session: SessionDep, rag: RagClientDep
+    body: NewConversation, session: SessionDep, rag: RagClientDep, identity: IdentityDep
 ) -> ConversationSummary:
-    """Start a conversation pinned to a ready snapshot; every answer in it uses that one."""
+    """Start a conversation pinned to a ready snapshot; every answer in it uses that one. It
+    belongs to the caller: their account, or their guest ID."""
+    if identity.owner is None and not identity.open:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Send a guest ID, or sign in.")
+    if identity.owner is not None and await _is_claimed(session, identity.owner):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This guest's conversations have moved to an account."
+        )
     snapshot = await forward(rag.get_snapshot(body.dataset_id))
     if snapshot.status != SnapshotStatus.READY:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Snapshot is {snapshot.status}.")
-    conversation = Conversation(id=uuid4(), dataset_id=body.dataset_id)
+    conversation = Conversation(id=uuid4(), dataset_id=body.dataset_id, owner=identity.owner)
     session.add(conversation)
     await session.commit()
     await session.refresh(conversation)
@@ -66,6 +82,7 @@ async def ask(
     request: Request,
     session: SessionDep,
     rag: RagClientDep,
+    identity: IdentityDep,
 ) -> StreamingResponse:
     """Ask a question. Card numbers and IBANs are removed from it first; it is then stored
     at once, the answer streams back, and its outcome (completed, interrupted or failed) is
@@ -73,9 +90,11 @@ async def ask(
     a follow-up is understood; `compare` compares the picked cards directly. A shared
     `location` is passed on for this one answer and never stored or logged."""
     conversation = await session.get(Conversation, conversation_id)
-    if conversation is None:
+    if conversation is None or not identity.may_use(conversation):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such conversation.")
     question, redactions = redact(body.question)
+    if conversation.title is None:
+        conversation.title = question[:MAX_TITLE]
     history = await recent_turns(session, conversation.id)
     trace_id = uuid4().hex
     message = Message(
@@ -102,7 +121,7 @@ async def ask(
                 history=history,
                 compare=body.compare,
                 location=body.location,
-                safety_identifier=safety_identifier(conversation.id),
+                safety_identifier=safety_identifier(conversation),
             ),
             trace_id,
         )

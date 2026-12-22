@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import ColumnElement, and_, func, not_, or_, select, text, tuple_
 
 from abb_api.db import SessionDep
+from abb_api.identity import OperatorDep
 from abb_api.models import Message
 from abb_contracts.analytics import (
     Bucket,
@@ -67,6 +68,7 @@ TOTALS = text(f"SELECT {_COUNTS} FROM app.messages WHERE asked_at >= :since")
 @router.get("/analytics/interactions")
 async def interactions(
     session: SessionDep,
+    _operator: OperatorDep,
     bucket: Bucket = "hour",
     tz: Annotated[str, Query(description="IANA time zone for bucket boundaries")] = "UTC",
     days: Annotated[int, Query(ge=1, le=90)] = 7,
@@ -147,6 +149,7 @@ def outcome_of(message: Message) -> Outcome:
 @router.get("/messages")
 async def recent_questions(
     session: SessionDep,
+    _operator: OperatorDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     before: Annotated[UUID | None, Query(description="`next_before` of the previous page")] = None,
     outcome: Annotated[list[Outcome] | None, Query(description="Keep only these outcomes")] = None,
@@ -166,12 +169,13 @@ async def recent_questions(
     rows = list((await session.scalars(query.limit(limit + 1))).all())
     page = rows[:limit]
     return RecentQuestions(
-        questions=[_recent(message) for message in page],
+        questions=[recent(message) for message in page],
         next_before=page[-1].id if len(rows) > limit else None,
     )
 
 
-def _recent(message: Message) -> RecentQuestion:
+def recent(message: Message) -> RecentQuestion:
+    """A stored question as the operator's table and its own conversation show it."""
     first_text = message.first_token_at
     return RecentQuestion(
         message_id=message.id,

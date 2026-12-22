@@ -138,3 +138,18 @@ def test_a_failed_run_keeps_its_vectors_and_the_retry_reuses_them(
     assert wait_ready(client, retry["dataset_id"])["status"] == "ready"
     # Only what the failed run did not store is embedded again.
     assert len(embedder.embedded) == failed["passage_count"] - kept
+
+
+def test_reuse_only_accepts_an_indexed_file_and_refuses_any_other(client: TestClient) -> None:
+    """What a visitor who is no operator may upload: nothing that costs embeddings."""
+    known, new = export_payload(uuid4().hex), export_payload(uuid4().hex)
+    _, created = upload(client, known)
+    wait_ready(client, created["dataset_id"])
+    before = len(client.get("/v1/snapshots").json()["snapshots"])
+
+    same = client.post("/v1/snapshots?reuse_only=true", content=known)
+    assert (same.status_code, same.json()["dataset_id"]) == (200, created["dataset_id"])
+    refused = client.post("/v1/snapshots?reuse_only=true", content=new)
+    assert refused.status_code == 403
+    assert "only an operator" in refused.json()["detail"]
+    assert len(client.get("/v1/snapshots").json()["snapshots"]) == before

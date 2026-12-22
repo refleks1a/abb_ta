@@ -64,7 +64,7 @@ python_version = "3.13"
 strict = true
 files = ["packages/contracts", "services/api", "services/rag", "scraper", "scripts"]
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/contracts/src:services/api/src:services/rag/src:scraper/src:services/rag/tests"
+mypy_path = "packages/contracts/src:services/api/src:services/rag/src:scraper/src:services/rag/tests:services/api/tests"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
@@ -78,4 +78,4 @@ asyncio_default_test_loop_scope = "session"
 testpaths = ["packages/contracts/tests", "services/api/tests", "services/rag/tests", "scraper/tests"]
 markers = ["integration: needs the Compose PostgreSQL (set DATABASE_URL_* env vars)"]
 addopts = "--import-mode=importlib"
-pythonpath = ["services/rag/tests"]
+pythonpath = ["services/rag/tests", "services/api/tests"]

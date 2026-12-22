@@ -60,6 +60,8 @@ export interface paths {
         /**
          * Upload Snapshot
          * @description Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready.
+         *     Anyone can upload an export that is already indexed; with accounts, only an operator can
+         *     index a new one, because that costs embeddings.
          */
         post: operations["upload_snapshot_api_snapshots_post"];
         delete?: never;
@@ -129,7 +131,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/conversations": {
+    "/api/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Config
+         * @description What the page needs to know about this deployment. Nothing here is secret.
+         */
+        get: operations["config_api_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export File
+         * @description The current dataset export, so a visitor without the file can upload it.
+         */
+        get: operations["export_file_api_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Me */
+        get: operations["me_api_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/claim": {
         parameters: {
             query?: never;
             header?: never;
@@ -139,10 +198,56 @@ export interface paths {
         get?: never;
         put?: never;
         /**
+         * Claim
+         * @description Move the guest's conversations to the account that is signed in. A guest ID can be
+         *     handed over once; after that it owns nothing and can start nothing.
+         */
+        post: operations["claim_api_me_claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Conversations
+         * @description The caller's own conversations with at least one question, latest first.
+         */
+        get: operations["my_conversations_api_conversations_get"];
+        put?: never;
+        /**
          * Create Conversation
-         * @description Start a conversation pinned to a ready snapshot; every answer in it uses that one.
+         * @description Start a conversation pinned to a ready snapshot; every answer in it uses that one. It
+         *     belongs to the caller: their account, or their guest ID.
          */
         post: operations["create_conversation_api_conversations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Conversation
+         * @description One of the caller's conversations, to read again. Another person's does not exist.
+         */
+        get: operations["my_conversation_api_conversations__conversation_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -276,6 +381,14 @@ export interface components {
             moderation_ms?: number | null;
         };
         /**
+         * AppConfig
+         * @description Set per deployment. Without `auth` there are no accounts and everything is open.
+         */
+        AppConfig: {
+            auth: components["schemas"]["FirebaseConfig"] | null;
+            export: components["schemas"]["ExportFile"] | null;
+        };
+        /**
          * AskRequest
          * @description Browser → API: a question in a conversation. `compare` holds the IDs of the cards
          *     chosen in the card pickers; `location` is sent when the user shares it.
@@ -314,6 +427,14 @@ export interface components {
          * @enum {string}
          */
         CheckStatus: "ok" | "fail";
+        /**
+         * ClaimResult
+         * @description How many conversations moved from the guest to the account.
+         */
+        ClaimResult: {
+            /** Moved */
+            moved: number;
+        };
         /** ComparedCard */
         ComparedCard: {
             /** Card Id */
@@ -349,6 +470,54 @@ export interface components {
         ComparisonEvent: {
             /** Cards */
             cards: components["schemas"]["ComparedCard"][];
+        };
+        /**
+         * ConversationDetail
+         * @description A whole conversation, oldest question first.
+         */
+        ConversationDetail: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Messages */
+            messages: components["schemas"]["RecentQuestion"][];
+        };
+        /**
+         * ConversationItem
+         * @description One of the caller's conversations; the title is its first question.
+         */
+        ConversationItem: {
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /**
+             * Dataset Id
+             * Format: uuid
+             */
+            dataset_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Last Asked At
+             * Format: date-time
+             */
+            last_asked_at: string;
+            /** Questions */
+            questions: number;
+        };
+        /** ConversationList */
+        ConversationList: {
+            /** Conversations */
+            conversations: components["schemas"]["ConversationItem"][];
         };
         /** ConversationSummary */
         ConversationSummary: {
@@ -421,6 +590,30 @@ export interface components {
         ErrorEvent: {
             /** Message */
             message: string;
+        };
+        /**
+         * ExportFile
+         * @description The current dataset export, for visitors who have no file to upload.
+         */
+        ExportFile: {
+            /** Name */
+            name: string;
+            /** Bytes */
+            bytes: number;
+        };
+        /**
+         * FirebaseConfig
+         * @description What the browser needs to sign in with Firebase. Public by design, no secret.
+         */
+        FirebaseConfig: {
+            /** Api Key */
+            api_key: string;
+            /** Auth Domain */
+            auth_domain: string;
+            /** Project Id */
+            project_id: string;
+            /** App Id */
+            app_id: string;
         };
         /**
          * Guardrail
@@ -515,6 +708,17 @@ export interface components {
             latitude: number;
             /** Longitude */
             longitude: number;
+        };
+        /**
+         * Me
+         * @description The caller as the server sees them. `operator` may see every question and index a new
+         *     export; without accounts, everyone may.
+         */
+        Me: {
+            /** User Id */
+            user_id: string | null;
+            /** Operator */
+            operator: boolean;
         };
         /**
          * MessageEvent
@@ -1142,6 +1346,104 @@ export interface operations {
             };
         };
     };
+    config_api_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppConfig"];
+                };
+            };
+        };
+    };
+    export_file_api_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    me_api_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    claim_api_me_claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimResult"];
+                };
+            };
+        };
+    };
+    my_conversations_api_conversations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationList"];
+                };
+            };
+        };
+    };
     create_conversation_api_conversations_post: {
         parameters: {
             query?: never;
@@ -1162,6 +1464,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConversationSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_conversation_api_conversations__conversation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetail"];
                 };
             };
             /** @description Validation Error */

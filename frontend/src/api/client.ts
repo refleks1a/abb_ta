@@ -1,3 +1,4 @@
+import { identityHeaders } from '../session'
 import type { components } from './schema'
 
 export type ReadinessReport = components['schemas']['ReadinessReport']
@@ -21,6 +22,13 @@ export type Place = components['schemas']['Place']
 export type PlacesEvent = components['schemas']['PlacesEvent']
 export type Location = components['schemas']['Location']
 export type CardList = components['schemas']['CardList']
+export type AppConfig = components['schemas']['AppConfig']
+export type FirebaseConfig = components['schemas']['FirebaseConfig']
+export type ExportFile = components['schemas']['ExportFile']
+export type Me = components['schemas']['Me']
+export type ConversationItem = components['schemas']['ConversationItem']
+export type ConversationList = components['schemas']['ConversationList']
+export type ConversationDetail = components['schemas']['ConversationDetail']
 export type RecentQuestions = components['schemas']['RecentQuestions']
 
 /** Events of an answer stream, by SSE event name (see `abb_contracts.chat`). */
@@ -49,7 +57,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}, accept: number[] = [200]): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: { Accept: 'application/json', ...init.headers },
+    headers: { Accept: 'application/json', ...(await identityHeaders()), ...init.headers },
   })
   if (!accept.includes(response.status)) {
     throw new ApiError(response.status, await errorDetail(response, path))
@@ -69,6 +77,20 @@ async function errorDetail(response: Response, path: string): Promise<string> {
 
 /** `/readyz` answers 503 with a full report when a dependency is down; keep the report. */
 export const fetchReadiness = () => request<ReadinessReport>('/readyz', {}, [200, 503])
+
+/** This deployment's public settings; the only request that says nothing about the caller. */
+export async function fetchConfig(): Promise<AppConfig> {
+  const response = await fetch('/api/config', { headers: { Accept: 'application/json' } })
+  if (!response.ok) throw new ApiError(response.status, 'The server is not answering.')
+  return (await response.json()) as AppConfig
+}
+
+export const fetchMe = () => request<Me>('/api/me')
+
+export const fetchMyConversations = () => request<ConversationList>('/api/conversations')
+
+export const fetchConversation = (conversationId: string) =>
+  request<ConversationDetail>(`/api/conversations/${conversationId}`)
 
 export const fetchSnapshots = () => request<SnapshotList>('/api/snapshots')
 
@@ -127,7 +149,11 @@ export async function askQuestion(
   const response = await fetch(path, {
     method: 'POST',
     body: JSON.stringify({ question, ...extra }),
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...(await identityHeaders()),
+    },
     signal,
   })
   if (!response.ok || !response.body) {

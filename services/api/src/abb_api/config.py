@@ -1,7 +1,8 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Self
 
-from pydantic import Field
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,38 @@ class Settings(BaseSettings):
     static_dir: Path | None = Field(
         default=None, description="Built frontend to serve at /, when present"
     )
+    firebase_project_id: str | None = Field(
+        default=None, description="Turns accounts on. Without it there are none: all is open"
+    )
+    firebase_api_key: str | None = Field(default=None, description="Public web API key")
+    firebase_auth_domain: str | None = None
+    firebase_app_id: str | None = None
+    operator_ids: str = Field(
+        default="", description="Account IDs of the operators, separated by commas"
+    )
+    export_file: Path | None = Field(
+        default=None, description="Current dataset export, offered to visitors for upload"
+    )
+
+    @field_validator("static_dir", "export_file", "firebase_project_id", mode="before")
+    @classmethod
+    def _empty_is_unset(cls, value: object) -> object:
+        return None if value == "" else value  # Compose passes unset variables as ""
+
+    @model_validator(mode="after")
+    def _complete_firebase_config(self) -> Self:
+        parts = (self.firebase_api_key, self.firebase_auth_domain, self.firebase_app_id)
+        if self.accounts_enabled and not all(parts):
+            raise ValueError("accounts need all four APP_FIREBASE_* settings")
+        return self
+
+    @property
+    def accounts_enabled(self) -> bool:
+        return self.firebase_project_id is not None
+
+    @property
+    def operators(self) -> frozenset[str]:
+        return frozenset(filter(None, (part.strip() for part in self.operator_ids.split(","))))
 
 
 @lru_cache

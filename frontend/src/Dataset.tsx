@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ApiError, fetchSnapshot, type SnapshotSummary, uploadSnapshot } from './api/client'
+import {
+  ApiError,
+  type ExportFile,
+  fetchSnapshot,
+  type SnapshotSummary,
+  uploadSnapshot,
+} from './api/client'
 import {
   gzip,
   loadDataset,
@@ -98,7 +104,14 @@ function useSnapshot(datasetId: string | undefined): Tracked {
   return tracked.id === datasetId ? tracked : { snapshot: null, missing: false }
 }
 
-export function Dataset({ onReady }: { onReady: (datasetId: string | null) => void }) {
+export function Dataset({
+  offered,
+  onReady,
+}: {
+  /** The current export, for a visitor who has no file. */
+  offered: ExportFile | null
+  onReady: (datasetId: string | null) => void
+}) {
   const [phase, setPhase] = useState<Phase>({ state: 'loading' })
   const input = useRef<HTMLInputElement>(null)
   const stored = phase.state === 'stored' ? phase.dataset : undefined
@@ -176,7 +189,14 @@ export function Dataset({ onReady }: { onReady: (datasetId: string | null) => vo
           Upload the JSON export written by <code>abb-scrape</code>. It is kept in this browser and
           indexed on the server.
         </p>
-        {picker}
+        <div className="actions">
+          {picker}
+          {offered && (
+            <a className="button" href="/api/export" download={offered.name}>
+              Download the current export ({mib(offered.bytes)})
+            </a>
+          )}
+        </div>
       </>
     )
   }

@@ -1,13 +1,20 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Account } from './Account'
 import {
+  type AppConfig,
+  fetchConfig,
+  fetchMe,
   fetchReadiness,
   fetchSnapshots,
+  type Me,
   type ReadinessReport,
   type SnapshotList,
 } from './api/client'
 import { Chat } from './Chat'
 import { Dataset } from './Dataset'
+import { MyConversations, type Opened } from './MyConversations'
 import { Search } from './Search'
+import { restore, SIGNED_IN, signOut } from './session'
 
 // The chart library is the largest dependency; load it apart from the chat.
 const Insights = lazy(() => import('./Insights').then((module) => ({ default: module.Insights })))
@@ -74,23 +81,112 @@ function Snapshots({ result }: { result: Load<SnapshotList> }) {
   )
 }
 
+/** Everything this page needs to know before it can ask anything as the right person. */
+type Start = { config: AppConfig; me: Me }
+
+async function begin(): Promise<Start> {
+  const config = await fetchConfig()
+  if (config.auth) await restore(config.auth)
+  return { config, me: await fetchMe() }
+}
+
 export default function App() {
-  const readiness = useLoad(fetchReadiness)
-  const snapshots = useLoad(fetchSnapshots)
-  const [readyId, setReadyId] = useState<string | null>(null)
-  const [answers, setAnswers] = useState(0)
-  const answered = useCallback(() => setAnswers((count) => count + 1), [])
+  const [start, setStart] = useState<Start | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    begin()
+      .then(setStart)
+      .catch((reason: unknown) => setError(String(reason)))
+    // Signing in or out in another tab changes who this one is.
+    const changed = (event: StorageEvent) => event.key === SIGNED_IN && window.location.reload()
+    window.addEventListener('storage', changed)
+    return () => window.removeEventListener('storage', changed)
+  }, [])
+
+  const refreshMe = async () => {
+    const me = await fetchMe()
+    setStart((current) => current && { ...current, me })
+  }
   return (
     <main>
-      <h1>ABB Bank assistant</h1>
+      <header>
+        <h1>ABB Bank assistant</h1>
+        {start?.config.auth && (
+          <Account
+            config={start.config.auth}
+            me={start.me}
+            onSignedIn={() => void refreshMe()}
+            onSignOut={() => void signOut().then(refreshMe)}
+          />
+        )}
+      </header>
+      {error && <p className="error">{error}</p>}
+      {start && <Page start={start} />}
+      {!start && !error && <p className="muted">Loading…</p>}
+    </main>
+  )
+}
+
+function Page({ start: { config, me } }: { start: Start }) {
+  const [readyId, setReadyId] = useState<string | null>(null)
+  const [answers, setAnswers] = useState(0)
+  const [resumed, setResumed] = useState<{ opened: Opened; count: number } | null>(null)
+  const answered = useCallback(() => setAnswers((count) => count + 1), [])
+  const chat = useRef<HTMLElement>(null)
+
+  // Signing in keeps the chat, whose conversation moves along. Signing out clears it: the next
+  // person at this browser must not read it.
+  const [account, setAccount] = useState(me.user_id)
+  const [people, setPeople] = useState(0)
+  if (account !== me.user_id) {
+    setAccount(me.user_id)
+    if (account !== null) {
+      setPeople(people + 1)
+      setResumed(null)
+    }
+  }
+
+  const goOn = (opened: Opened) => {
+    setResumed({ opened, count: (resumed?.count ?? 0) + 1 })
+    chat.current?.scrollIntoView({ behavior: 'smooth' })
+  }
+  return (
+    <>
       <section>
         <h2>Dataset</h2>
-        <Dataset onReady={setReadyId} />
+        <Dataset offered={config.export} onReady={setReadyId} />
+      </section>
+      <section ref={chat}>
+        <h2>Ask</h2>
+        <Chat
+          key={`${readyId ?? 'none'} ${people} ${resumed?.count ?? 0}`}
+          datasetId={readyId}
+          resumed={resumed?.opened.item.dataset_id === readyId ? (resumed?.opened ?? null) : null}
+          onAnswered={answered}
+        />
       </section>
       <section>
-        <h2>Ask</h2>
-        <Chat key={readyId ?? 'none'} datasetId={readyId} onAnswered={answered} />
+        <h2>My conversations</h2>
+        <MyConversations
+          key={`${me.user_id ?? 'guest'} ${people}`}
+          refresh={answers}
+          datasetId={readyId}
+          signedIn={me.user_id !== null || !config.auth}
+          onContinue={goOn}
+        />
       </section>
+      {me.operator && <OperatorSections datasetId={readyId} answers={answers} />}
+    </>
+  )
+}
+
+/** Every question by everyone, and the state of the service. */
+function OperatorSections({ datasetId, answers }: { datasetId: string | null; answers: number }) {
+  const readiness = useLoad(fetchReadiness)
+  const snapshots = useLoad(fetchSnapshots)
+  return (
+    <>
       <section>
         <h2>Interactions</h2>
         <Suspense fallback={<p className="muted">Loading the chart…</p>}>
@@ -99,7 +195,7 @@ export default function App() {
       </section>
       <section>
         <h2>Search passages</h2>
-        <Search datasetId={readyId} />
+        <Search datasetId={datasetId} />
       </section>
       <section>
         <h2>Snapshots</h2>
@@ -109,6 +205,6 @@ export default function App() {
         <h2>Service status</h2>
         <Readiness result={readiness} />
       </section>
-    </main>
+    </>
   )
 }

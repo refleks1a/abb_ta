@@ -79,7 +79,7 @@
           "snapshots"
         ],
         "summary": "Upload Snapshot",
-        "description": "Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready.",
+        "description": "Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready.\nAnyone can upload an export that is already indexed; with accounts, only an operator can\nindex a new one, because that costs embeddings.",
         "operationId": "upload_snapshot_api_snapshots_post",
         "requestBody": {
           "description": "A dataset export from `abb-scrape`. Send it gzip-compressed with `Content-Encoding: gzip`; the browser keeps the same bytes in local storage.",
@@ -254,13 +254,113 @@
         }
       }
     },
+    "/api/config": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Config",
+        "description": "What the page needs to know about this deployment. Nothing here is secret.",
+        "operationId": "config_api_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppConfig"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/export": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Export File",
+        "description": "The current dataset export, so a visitor without the file can upload it.",
+        "operationId": "export_file_api_export_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/me": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Me",
+        "operationId": "me_api_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/me/claim": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Claim",
+        "description": "Move the guest's conversations to the account that is signed in. A guest ID can be\nhanded over once; after that it owns nothing and can start nothing.",
+        "operationId": "claim_api_me_claim_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/conversations": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "My Conversations",
+        "description": "The caller's own conversations with at least one question, latest first.",
+        "operationId": "my_conversations_api_conversations_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationList"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "chat"
         ],
         "summary": "Create Conversation",
-        "description": "Start a conversation pinned to a ready snapshot; every answer in it uses that one.",
+        "description": "Start a conversation pinned to a ready snapshot; every answer in it uses that one. It\nbelongs to the caller: their account, or their guest ID.",
         "operationId": "create_conversation_api_conversations_post",
         "requestBody": {
           "content": {
@@ -279,6 +379,50 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConversationSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/conversations/{conversation_id}": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "My Conversation",
+        "description": "One of the caller's conversations, to read again. Another person's does not exist.",
+        "operationId": "my_conversation_api_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetail"
                 }
               }
             }
@@ -669,6 +813,38 @@
         ],
         "title": "AnswerTimings"
       },
+      "AppConfig": {
+        "properties": {
+          "auth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FirebaseConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportFile"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "auth",
+          "export"
+        ],
+        "title": "AppConfig",
+        "description": "Set per deployment. Without `auth` there are no accounts and everything is open."
+      },
       "AskRequest": {
         "properties": {
           "question": {
@@ -769,6 +945,21 @@
         ],
         "title": "CheckStatus"
       },
+      "ClaimResult": {
+        "properties": {
+          "moved": {
+            "type": "integer",
+            "title": "Moved"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "moved"
+        ],
+        "title": "ClaimResult",
+        "description": "How many conversations moved from the guest to the account."
+      },
       "ComparedCard": {
         "properties": {
           "card_id": {
@@ -855,6 +1046,91 @@
         ],
         "title": "ComparisonEvent",
         "description": "A comparison table opens: its columns, in order. Its rows follow."
+      },
+      "ConversationDetail": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversation Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/RecentQuestion"
+            },
+            "type": "array",
+            "title": "Messages"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "dataset_id",
+          "messages"
+        ],
+        "title": "ConversationDetail",
+        "description": "A whole conversation, oldest question first."
+      },
+      "ConversationItem": {
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Conversation Id"
+          },
+          "dataset_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Dataset Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "last_asked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Asked At"
+          },
+          "questions": {
+            "type": "integer",
+            "title": "Questions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conversation_id",
+          "dataset_id",
+          "title",
+          "last_asked_at",
+          "questions"
+        ],
+        "title": "ConversationItem",
+        "description": "One of the caller's conversations; the title is its first question."
+      },
+      "ConversationList": {
+        "properties": {
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationItem"
+            },
+            "type": "array",
+            "title": "Conversations"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "conversations"
+        ],
+        "title": "ConversationList"
       },
       "ConversationSummary": {
         "properties": {
@@ -1044,6 +1320,56 @@
           "message"
         ],
         "title": "ErrorEvent"
+      },
+      "ExportFile": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "bytes": {
+            "type": "integer",
+            "title": "Bytes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "bytes"
+        ],
+        "title": "ExportFile",
+        "description": "The current dataset export, for visitors who have no file to upload."
+      },
+      "FirebaseConfig": {
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "title": "Api Key"
+          },
+          "auth_domain": {
+            "type": "string",
+            "title": "Auth Domain"
+          },
+          "project_id": {
+            "type": "string",
+            "title": "Project Id"
+          },
+          "app_id": {
+            "type": "string",
+            "title": "App Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "api_key",
+          "auth_domain",
+          "project_id",
+          "app_id"
+        ],
+        "title": "FirebaseConfig",
+        "description": "What the browser needs to sign in with Firebase. Public by design, no secret."
       },
       "Guardrail": {
         "type": "string",
@@ -1260,6 +1586,33 @@
         ],
         "title": "Location",
         "description": "Where the user is, when they chose to share it. It is used for one question and never\nstored, logged or sent to OpenAI."
+      },
+      "Me": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "operator": {
+            "type": "boolean",
+            "title": "Operator"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_id",
+          "operator"
+        ],
+        "title": "Me",
+        "description": "The caller as the server sees them. `operator` may see every question and index a new\nexport; without accounts, everyone may."
       },
       "MessageEvent": {
         "properties": {

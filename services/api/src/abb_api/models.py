@@ -36,7 +36,19 @@ class Conversation(Base):
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     dataset_id: Mapped[UUID]
     title: Mapped[str | None] = mapped_column(Text)
+    # "user:<account ID>" or "guest:<hash>"; null for one from before accounts.
+    owner: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ClaimedGuest(Base):
+    """A guest whose conversations moved to an account; the guest ID is spent."""
+
+    __tablename__ = "claimed_guests"
+
+    owner: Mapped[str] = mapped_column(Text, primary_key=True)
+    claimed_by: Mapped[str] = mapped_column(Text)
+    claimed_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class Message(Base):

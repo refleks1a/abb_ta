@@ -87,22 +87,30 @@ async def list_snapshots(session: SessionDep) -> SnapshotList:
     responses={200: {"description": "The same file was already indexed or is indexing"}},
 )
 async def upload_snapshot(
-    request: Request, response: Response, session: SessionDep, indexer: IndexerDep
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    indexer: IndexerDep,
+    reuse_only: bool = False,
 ) -> SnapshotSummary:
     """Validate an export and index it in the background. Poll the returned snapshot until
-    it is `ready` or `failed`. Uploading the same file again returns the existing snapshot."""
+    it is `ready` or `failed`. Uploading the same file again returns the existing snapshot.
+    With `reuse_only`, a file that has none is refused and nothing is indexed."""
     try:
         body = await _read_body(request)
         data = await asyncio.to_thread(decode_body, body, request.headers.get("content-encoding"))
-        export = await asyncio.to_thread(parse_export, data)
         checksum = await asyncio.to_thread(checksum_of, data)
+        existing = await find_reusable(session, checksum, indexer.embedder)
+        if existing:
+            response.status_code = status.HTTP_200_OK
+            return summary(existing)
+        if reuse_only:
+            raise UploadError(
+                403, "This export is not indexed yet, and only an operator can index a new one."
+            )
+        export = await asyncio.to_thread(parse_export, data)
     except UploadError as exc:
         raise HTTPException(exc.status_code, str(exc)) from exc
-
-    existing = await find_reusable(session, checksum, indexer.embedder)
-    if existing:
-        response.status_code = status.HTTP_200_OK
-        return summary(existing)
     dataset = new_dataset(export, checksum, indexer.embedder)
     session.add(dataset)
     await session.commit()

@@ -59,6 +59,15 @@ services:
     environment:
       APP_DATABASE_URL: postgresql+asyncpg://app_svc:${APP_DB_PASSWORD:-app_local}@db:5432/abb
       APP_RAG_URL: http://rag:8001
+      # Accounts: all four turn them on; without them everything is open (see README).
+      APP_FIREBASE_PROJECT_ID: ${APP_FIREBASE_PROJECT_ID:-}
+      APP_FIREBASE_API_KEY: ${APP_FIREBASE_API_KEY:-}
+      APP_FIREBASE_AUTH_DOMAIN: ${APP_FIREBASE_AUTH_DOMAIN:-}
+      APP_FIREBASE_APP_ID: ${APP_FIREBASE_APP_ID:-}
+      APP_OPERATOR_IDS: ${APP_OPERATOR_IDS:-}
+      APP_EXPORT_FILE: ${APP_EXPORT_FILE:-}
+    volumes:
+      - ./data/exports:/exports:ro
     depends_on:
       rag:
         condition: service_healthy

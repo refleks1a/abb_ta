@@ -8,7 +8,7 @@ Scrape textual content from ABB’s official website. Let users upload the extra
 
 Our additions are verifiable source passages, two-card comparisons, a one-click refresh, streamed answers, a hosted demo, and a reproducible retrieval evaluation.
 
-**Audience.** The brief names no audience. Its flow (upload the extracted data, then chat, then chart the stored interactions) describes one person who loads the bank's data, asks questions and reviews usage. The page therefore serves that operator: the chart and the "Recent questions" table show every stored interaction. Day 4b adds accounts: guests and signed-in customers see their own conversations, and only operators see the analytics.
+**Audience.** The brief names no audience. Its flow (upload the extracted data, then chat, then chart the stored interactions) describes one person who loads the bank's data, asks questions and reviews usage. The page therefore serves that operator: the chart and the "Recent questions" table show every stored interaction. With accounts switched on, guests and signed-in customers see their own conversations, and only operators see everyone's questions and the analytics.
 
 ## System boundaries
 
@@ -30,6 +30,16 @@ The application API calls the RAG service over HTTP with JSON requests. Streamin
 - **Refresh from ABB** starts a background scrape and feeds its output into the same indexing pipeline. Return a job ID, show progress, and reuse the active job on repeat clicks. Reuse embeddings when their input and embedding configuration are identical.
 - **Publish on success.** Build a new snapshot before making it the default for new chats. A failed refresh leaves the last ready snapshot available.
 - **Pin each conversation to a snapshot.** The API resolves the dataset ID from the conversation and passes it to every retrieval branch. Show the collection date in the UI. A Friday refresh can change the answer in a new chat while a Monday chat still cites Monday’s saved passage.
+
+## Accounts
+
+Accounts are optional and off without a Firebase project in the settings; then everything is open.
+
+- **Identity.** A signed-in browser sends its Firebase ID token with each request. The API checks the signature against Google's public keys, and the project, issuer and lifetime. A guest's browser sends a random ID it made up, which works like a password for that guest's conversations. A token that is not valid is refused, never read as a guest.
+- **Ownership.** Each conversation stores its owner: the account ID, or a hash of the guest ID. Only the owner lists, reads or continues it, not even an operator; to anyone else it does not exist (404). No email or name is stored.
+- **Handover.** Signing in moves the guest's conversations to the account in one transaction and retires the guest ID, which then owns nothing and can start nothing.
+- **Operators.** Listed by account ID in `APP_OPERATOR_IDS`. They read every question through the analytics endpoints, and only they can index a new export. Anyone else's upload is accepted only if the same file is already indexed; the RAG service checks this before it parses or embeds anything.
+- **Page weight.** Firebase is a separate 35 kB download, fetched when sign-in opens or in a browser that is signed in.
 
 ## Ingestion and provenance
 

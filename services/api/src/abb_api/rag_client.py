@@ -55,10 +55,11 @@ class RagClient:
         return await self._send("GET", path, CardList, params={"language": language})
 
     async def upload(
-        self, body: bytes, content_encoding: str | None
+        self, body: bytes, content_encoding: str | None, reuse_only: bool = False
     ) -> tuple[int, SnapshotSummary]:
         """Forward an export as received (gzip stays gzip). Returns 202 for a new snapshot,
-        200 when the same file is already indexed or indexing."""
+        200 when the same file is already indexed or indexing. With `reuse_only`, any other
+        file is refused."""
         headers = {"Content-Type": "application/json"}
         if content_encoding:
             headers["Content-Encoding"] = content_encoding
@@ -66,6 +67,7 @@ class RagClient:
             "POST",
             "/v1/snapshots",
             content=body,
+            params={"reuse_only": "true"} if reuse_only else None,
             headers=headers,
             timeout=httpx.Timeout(UPLOAD_TIMEOUT_SECONDS),
         )

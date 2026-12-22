@@ -568,6 +568,24 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — A citation shows where a value comes from, not that it answers the question: check the kind of value too. Walk through the product as a user would; three of these four needed two features together.
 - **Follow-up** — Day 5: words typed without their Azerbaijani letters ("voen") do not match in keyword search. Folding the letters in the index would fix it, and needs its own measurement.
 
+## 2026-12-22 — Accounts: Firebase for sign-in, ownership and roles in the API
+
+- **Context and evidence** — The hosted app needs a way to protect indexing and everyone's questions, and people should find their conversations on another device. The brief's main path, upload then chat, must work without an account.
+- **Decision or observation** —
+  - **Firebase only signs people in.** Who owns a conversation and who is an operator is decided in the API, from the account ID in a checked token. Tokens are checked with Google's public keys, so the server needs no Firebase secret or service account.
+  - **Guests are owners too.** A guest ID is a random UUID made in the browser. It gives access by itself, so the server refuses any other format and stores only its hash.
+  - **An invalid token is refused, not read as a guest;** otherwise an expired session would write to the wrong owner.
+  - **The handover works once,** in one transaction. A second claim, by anyone, moves nothing.
+  - **Another person's conversation answers 404,** the same as one that does not exist, for operators too. Operators read questions in their own table.
+  - **Uploads stay open** for a file that is already indexed. For anyone but an operator, the RAG service looks the file up before parsing it and refuses a new one.
+  - **`safety_identifier`** now names the account or guest instead of the conversation.
+- **Results** —
+  - **Tests:** 37 new, with tokens signed by a key made in the tests: forged, expired, for another project, unsigned, wrong algorithm; every pairing of owner and visitor; the handover; both roles; and running without accounts.
+  - **Free plan:** Firebase's current documentation limits it to 3,000 daily active users for Google and email sign-in; older pages state more.
+  - **Page weight:** guests download 80 kB; Firebase adds 35 kB when sign-in opens.
+- **Practice to keep or change** — Tests ignore the developer's `.env`. Adding the Firebase settings there would otherwise have changed what the tests check.
+- **Follow-up** — Day 6: usage limits per IP address and account, since a guest ID can be replaced by clearing the browser's storage; `/api/search` stays open until then. Add the hosted address to Firebase's authorized domains.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

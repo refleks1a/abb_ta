@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
+from abb_api.identity import IdentityDep
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
 from abb_contracts.snapshots import (
     CardList,
@@ -44,9 +45,11 @@ async def list_snapshots(rag: RagClientDep) -> SnapshotList:
     responses={200: {"description": "The same file was already indexed or is indexing"}},
 )
 async def upload_snapshot(
-    request: Request, response: Response, rag: RagClientDep
+    request: Request, response: Response, rag: RagClientDep, identity: IdentityDep
 ) -> SnapshotSummary:
-    """Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready."""
+    """Index an uploaded export. Poll `GET /api/snapshots/{dataset_id}` until it is ready.
+    Anyone can upload an export that is already indexed; with accounts, only an operator can
+    index a new one, because that costs embeddings."""
     body = bytearray()
     async for chunk in request.stream():
         body.extend(chunk)
@@ -55,7 +58,11 @@ async def upload_snapshot(
                 status.HTTP_413_CONTENT_TOO_LARGE,
                 f"Upload exceeds {MAX_UPLOAD_BYTES // 1048576} MiB.",
             )
-    code, snapshot = await forward(rag.upload(bytes(body), request.headers.get("content-encoding")))
+    code, snapshot = await forward(
+        rag.upload(
+            bytes(body), request.headers.get("content-encoding"), reuse_only=not identity.operator
+        )
+    )
     response.status_code = code
     return snapshot
 
