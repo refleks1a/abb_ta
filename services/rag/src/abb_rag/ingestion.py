@@ -171,7 +171,7 @@ async def fail_interrupted(sessions: async_sessionmaker[AsyncSession]) -> int:
             .where(Dataset.status == SnapshotStatus.INDEXING)
             .values(
                 status=SnapshotStatus.FAILED,
-                error="Indexing was interrupted by a service restart. Upload again.",
+                error="Indexing was interrupted by a service restart. Start it again.",
             )
         )
     return int(getattr(result, "rowcount", 0) or 0)

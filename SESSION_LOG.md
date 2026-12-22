@@ -10,7 +10,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **Comparisons:** `scripts/compare.py`, shown in Langfuse by `scripts/langfuse_report.py`; results in `eval/results/`.
   - **Traces and metrics:** `telemetry.py` in both services.
   - **Keyword search without Azerbaijani's own letters.** Migration 0005.
-  - **Tests:** 351 (33 new).
+  - **Tests:** 354 (36 new), after a review that fixed five problems (see the decision log).
 - **Decisions.** See the [decision log](./DECISION_LOG.md): hybrid search and gpt-6-luna stay; no re-ranker (decided with the user).
 - **Results.** The Day 5 acceptance passed; details in the roadmap.
 - **Failures and recovery.** With eight searches at once PostgreSQL ran out of shared memory. Compose now gives it 256 MB.

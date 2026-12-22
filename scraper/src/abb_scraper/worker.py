@@ -31,6 +31,8 @@ from abb_scraper.documents import DocumentConfig
 
 log = logging.getLogger("abb_scraper.worker")
 
+HANDOVER_TRIES = 20  # with the pauses between them, close to the two minutes a job may be silent
+
 type Crawl = Callable[
     [Callable[[CrawlStep, int, int], None]], Awaitable[tuple[DatasetExport, CrawlReport]]
 ]
@@ -126,7 +128,9 @@ async def work(
             lambda: gzip.compress(export.model_dump_json(exclude_none=True).encode())
         )
         headers = {"Content-Type": "application/json", "Content-Encoding": "gzip"}
-        response = await rag.post(f"{path}/export", content=body, headers=headers)
+        response = await _hand_over(rag, f"{path}/export", body, headers, config)
+        if response.is_server_error:
+            raise RuntimeError(f"the RAG service answered {response.status_code}")
         if response.is_error:
             log.warning("refresh %s: export refused: %s", job.job_id, response.text[:300])
         else:
@@ -144,6 +148,24 @@ async def work(
         for task in (reporting, crawling):
             task.cancel()
         await asyncio.gather(reporting, crawling, return_exceptions=True)
+
+
+async def _hand_over(
+    rag: httpx.AsyncClient, path: str, body: bytes, headers: dict[str, str], config: WorkerConfig
+) -> httpx.Response:
+    """Send the export, again if need be: a service that restarts at this moment must not cost
+    a crawl of an hour. A second copy is harmless, as only a running crawl can be handed over."""
+    for _ in range(HANDOVER_TRIES - 1):
+        try:
+            response = await rag.post(path, content=body, headers=headers)
+            if not response.is_server_error:
+                return response
+            problem = str(response.status_code)
+        except httpx.TransportError as exc:
+            problem = type(exc).__name__
+        log.warning("handing over failed (%s); trying again", problem)
+        await asyncio.sleep(config.report_seconds)
+    return await rag.post(path, content=body, headers=headers)
 
 
 def main() -> None:

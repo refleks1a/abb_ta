@@ -55,7 +55,8 @@ async def active(session: AsyncSession) -> Refresh | None:
 async def latest(session: AsyncSession) -> Refresh | None:
     """The last refresh, brought up to date first: indexing may have ended, or the worker may
     have died without a word."""
-    query = select(Refresh).order_by(Refresh.created_at.desc()).limit(1)
+    # Locked, so that of several requests at once only one notes (and counts) how it ended.
+    query = select(Refresh).order_by(Refresh.created_at.desc()).limit(1).with_for_update()
     job = (await session.scalars(query.execution_options(populate_existing=True))).first()
     if job is None or job.stage not in ACTIVE:
         return job

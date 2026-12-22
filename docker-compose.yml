@@ -31,6 +31,7 @@ services:
     build:
       context: .
       dockerfile: services/rag/Dockerfile
+    restart: on-failure
     environment:
       RAG_DATABASE_URL: postgresql+asyncpg://rag_svc:${RAG_DB_PASSWORD:-rag_local}@db:5432/abb
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -63,6 +64,7 @@ services:
     build:
       context: .
       dockerfile: scraper/Dockerfile
+    restart: on-failure
     environment:
       REFRESH_RAG_URL: http://rag:8001
       REFRESH_LIMIT: ${REFRESH_LIMIT:-}
@@ -76,6 +78,7 @@ services:
     build:
       context: .
       dockerfile: services/api/Dockerfile
+    restart: on-failure
     environment:
       APP_DATABASE_URL: postgresql+asyncpg://app_svc:${APP_DB_PASSWORD:-app_local}@db:5432/abb
       APP_RAG_URL: http://rag:8001

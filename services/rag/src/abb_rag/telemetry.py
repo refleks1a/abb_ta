@@ -23,6 +23,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import Span, Status, StatusCode
 from prometheus_client import Counter, Histogram, start_http_server
+from starlette.types import Scope
 
 type Attribute = str | int | float | bool
 
@@ -37,6 +38,16 @@ MODEL_TOKENS = Counter("abb_model_tokens_total", "Answer model tokens", ["model"
 TOOLS_USED = Counter("abb_tools_total", "Tools the answer model used", ["tool"])
 INDEXING_RUNS = Counter("abb_indexing_runs_total", "Snapshots by how indexing ended", ["result"])
 REFRESHES = Counter("abb_refreshes_total", "Refreshes by how they ended", ["result"])
+
+# What the web instrumentation records about a visitor, under its old and new names.
+VISITOR = (
+    "net.peer.ip",
+    "net.peer.port",
+    "http.user_agent",
+    "client.address",
+    "client.port",
+    "user_agent.original",
+)
 
 _provider: TracerProvider | None = None
 
@@ -59,7 +70,17 @@ def instrument(app: FastAPI) -> None:
         tracer_provider=provider(),
         excluded_urls="healthz,readyz",
         exclude_spans=["receive", "send"],
+        server_request_hook=_forget_visitor,
     )
+
+
+def _forget_visitor(span: Span, scope: Scope) -> None:
+    """The instrumentation notes each caller's address and browser. A span cannot drop an
+    attribute, so they are emptied."""
+    if span.is_recording():
+        for name in VISITOR:
+            if name in getattr(span, "attributes", {}):
+                span.set_attribute(name, "")
 
 
 def serve_metrics(port: int | None) -> None:

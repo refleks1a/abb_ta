@@ -73,6 +73,15 @@ async function prepare(file: File): Promise<{ meta: StoredDataset; gzipBytes: Ui
   return { meta, gzipBytes }
 }
 
+// The server will not take this file, however often it is sent.
+const REFUSED = new Set([400, 403, 413, 415, 422])
+
+/** A file that is not accepted must not push out the one that works. */
+function restore(previous?: Recovered) {
+  if (previous) saveDataset(previous.meta, previous.gzip)
+  else removeDataset()
+}
+
 type Tracked = { id?: string; snapshot: SnapshotSummary | null; missing: boolean }
 
 /** Poll a snapshot while it is indexing. State is keyed by ID, so a new ID starts clean. */
@@ -154,10 +163,8 @@ export function Dataset({
       updateMeta(meta)
       setPhase({ state: 'stored', dataset: { ...dataset, meta } })
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        // The server will not take this file, so it must not push out one that works.
-        if (previous) saveDataset(previous.meta, previous.gzip)
-        else removeDataset()
+      if (error instanceof ApiError && REFUSED.has(error.status)) {
+        restore(previous)
         setPhase({ state: 'error', message: errorText(error), dataset: previous })
       } else setPhase({ state: 'error', message: errorText(error), dataset })
     }
@@ -172,7 +179,8 @@ export function Dataset({
         const saved = saveDataset(meta, gzipBytes)
         await index({ meta: saved, gzip: gzipBytes, verified: true }, previous)
       } catch (error) {
-        setPhase({ state: 'error', message: errorText(error) })
+        restore(previous)
+        setPhase({ state: 'error', message: errorText(error), dataset: previous })
       }
     },
     [index],

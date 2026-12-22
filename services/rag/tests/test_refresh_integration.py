@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 from rag_test_support import delete_test_snapshots, export_payload, upload, wait_ready
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -136,6 +137,37 @@ def test_a_refresh_becomes_the_default_and_can_be_taken_over(client: TestClient)
     assert export.content == payload
     assert ready["export_bytes"] == len(payload)
     assert upload(client, export.content)[0] == 200
+
+
+def test_the_end_of_a_refresh_is_counted_once_however_many_are_watching(
+    client: TestClient,
+) -> None:
+    def counted() -> float:
+        return REGISTRY.get_sample_value("abb_refreshes_total", {"result": "ready"}) or 0
+
+    before = counted()
+    job = _start(client)
+    _claim(client)
+    assert _hand_over(client, job["job_id"], export_payload(uuid4().hex)) == 202
+    wait_ready(client, _dataset_of(job["job_id"]))
+    with ThreadPoolExecutor(8) as pool:
+        seen = list(pool.map(lambda _: _status(client)["stage"], range(8)))
+    assert seen == ["ready"] * 8
+    assert counted() == before + 1
+
+
+def _dataset_of(job_id: str) -> str:
+    """Read from the table: asking the service would already note how the refresh ended."""
+
+    async def read() -> str:
+        engine = create_async_engine(DATABASE_URL or "")
+        async with engine.connect() as connection:
+            query = text("SELECT dataset_id FROM rag.refresh_jobs WHERE id = :id")
+            found = await connection.scalar(query, {"id": job_id})
+        await engine.dispose()
+        return str(found)
+
+    return asyncio.run(read())
 
 
 def test_clicks_at_the_same_moment_share_one_refresh(client: TestClient) -> None:

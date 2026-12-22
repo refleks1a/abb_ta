@@ -38,8 +38,11 @@ def _job(stage: str = "crawling") -> dict[str, Any]:
 class Rag:
     """The RAG service's side: hands out one job and records what the worker sends."""
 
-    def __init__(self, *, stop: bool = False, down: int = 0, waiting: bool = True) -> None:
+    def __init__(
+        self, *, stop: bool = False, down: int = 0, waiting: bool = True, busy: int = 0
+    ) -> None:
         self.stop, self.down, self.waiting = stop, down, waiting
+        self.busy = busy  # how many handovers fail first, in turn by no answer and by a 503
         self.progress: list[dict[str, Any]] = []
         self.failures: list[str] = []
         self.exports: list[dict[str, Any]] = []
@@ -58,6 +61,11 @@ class Rag:
             self.failures.append(json.loads(request.content)["error"])
         if name == "export":
             assert request.headers["content-encoding"] == "gzip"
+            if self.busy > 0:
+                self.busy -= 1
+                if self.busy % 2:
+                    raise httpx.ConnectError("restarting", request=request)
+                return httpx.Response(503)
             self.exports.append(json.loads(gzip.decompress(request.content)))
         return httpx.Response(200, json=_job())
 
@@ -103,6 +111,24 @@ async def test_a_failed_crawl_is_reported_with_its_reason() -> None:
     await _run(rag, collect)
     assert rag.failures == ["The crawl failed: HTTPStatusError: 403 for sitemap"]
     assert rag.exports == []
+
+
+async def _collected(count: Count) -> tuple[DatasetExport, CrawlReport]:
+    return _export()
+
+
+async def test_a_restart_during_the_handover_does_not_cost_the_crawl() -> None:
+    rag = Rag(busy=4)
+    await _run(rag, _collected)
+    assert (len(rag.exports), rag.failures) == (1, [])
+
+
+async def test_a_service_that_stays_down_fails_the_refresh() -> None:
+    rag = Rag(busy=1000)
+    await _run(rag, _collected)
+    assert rag.exports == []
+    [reason] = rag.failures
+    assert reason.startswith("The crawl failed: ")
 
 
 async def test_a_refresh_given_up_on_stops_the_crawl() -> None:

@@ -768,6 +768,12 @@ def test_a_trace_shows_every_step_and_nothing_that_was_said(
     said = json.dumps([dict(span.attributes or {}) for span in spans], ensure_ascii=False)
     for text in ("Private", "gizli", "Secret", "30 AZN"):
         assert text not in said
+    # Nor who asked: the web instrumentation would note the caller's address and browser.
+    [request] = [span for span in spans if span.name == "POST /v1/answer"]
+    caller_facts = {k: v for k, v in (request.attributes or {}).items() if k in telemetry.VISITOR}
+    assert caller_facts
+    assert set(caller_facts.values()) == {""}
+
     [answered] = [span for span in spans if span.name == "answer"]
     assert answered.attributes is not None
     assert answered.attributes["result"] == "answer"

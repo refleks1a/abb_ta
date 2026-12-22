@@ -669,6 +669,21 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — A stream leaves its context at every `yield`, so the steps of an answer are given their parent by hand.
 - **Follow-up** — Day 6: send them to Google Cloud and find the trace of a question asked on the hosted app.
 
+## 2026-12-22 — Review of Day 5 before Day 6
+
+- **Context and evidence** — The Day 5 code was read again line by line, and everything before it was checked for damage: a fresh clone through the CI steps, a clean Docker start without `.env`, a scan of all commits for keys, dependency audits, the answers with the real model, 25 people at once, and the failure conversations.
+- **Decision or observation** —
+  - **Held up:** 234 of 234 replies as expected over three runs; 50 questions from 25 people at once, none failed, median 3.2 s; every value in 400 comparison cells is in its cited source; no key in 51 commits; healthy without `.env` in 67 s, image builds included.
+  - **Fixed:**
+    - traces held the visitor's address and browser, which the web instrumentation adds by itself, against our own rule. Both are emptied now. No receiver had been configured, so none had been sent anywhere;
+    - a wrong file (not JSON, or refused by the server) hid or replaced the working dataset in the browser. The earlier fix covered one kind of refusal; now the working dataset always returns;
+    - the finished crawl was handed over in a single try. A restart at that moment would have thrown away up to an hour of crawling. The worker now tries for about two minutes;
+    - a service that crashed stayed down. Compose now restarts it;
+    - several pages watching a refresh could count its end more than once in the metrics.
+  - **Known and accepted:** Pillow 13.0.0 still has no fixed release.
+- **Practice to keep or change** — Test what a library adds, not only what our code writes: the trace test looked for the question's text and missed the address beside it.
+- **Follow-up** — Whether GitHub's own CI run passes was not visible from here (the repository is private); its steps pass locally.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson
