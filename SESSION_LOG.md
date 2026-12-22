@@ -2,6 +2,14 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Day 6: no hosting, a fair measurement, a clean install
+
+- **Resume here.** Day 7: rehearse with [DEMO.md](./DEMO.md), check every point of the brief once more, and prepare what goes to HR. Decide how a reviewer gets the data file: it is not in Git, and collecting it takes 25 minutes to an hour.
+- **Work completed.** Usage limits and the retirement of old snapshots (both off by default), deployment scripts for Cloud Run and Neon (never run on the real services), a full content security policy, `scripts/make_cases.py` with 120 generated questions, the grader's kinds of mistakes, the demo script. **Tests:** 380.
+- **Decisions.** See the [decision log](./DECISION_LOG.md): the demo runs from the user's Mac; 8 passages and the small embedding model stay.
+- **Results.** On 60 unseen questions: 83% of answers fully right, 7% wrong. The Day 6 acceptance passed on a clean install.
+- **Open items.** With the new security policy, a fresh Google sign-in has to be tried once by the user.
+
 ## 2026-12-22 — Day 5: refresh, measured choices, traces
 
 - **Resume here.** Day 6: deploy to Cloud Run with Cloud SQL. It needs the user's Google Cloud project and their agreement to its costs. Then usage limits, the hosted checks and the `holdout` cases.

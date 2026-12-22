@@ -106,7 +106,8 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 - Done: the reserved evaluation cases, which showed that the earlier scores were too good, and a new set of 60 unseen questions: 83% fully right, 7% wrong.
 - Check in a fresh browser that a reviewer can upload, chat, compare cards, inspect sources, and view charts.
 
-- [ ] **Acceptance check.** From a fresh browser session on a clean Compose start, complete a cited conversation, a comparison and a location question, and see them in the chart.
+- [x] **Acceptance check.** From a fresh browser session on a clean Compose start, complete a cited conversation, a comparison and a location question, and see them in the chart.
+  - **Passed 2026-12-22.** A fresh copy following the README was up in 72 s and had indexed the export in 5.5 minutes. The questions of [DEMO.md](./DEMO.md) all behaved as described.
 
 ## Day 7 — Rehearse, fix blockers, and prepare the handoff
 
