@@ -58,6 +58,10 @@ snapshot's checksum, the models, the prompt version and search settings, a summa
 answer with its grade and the judge's reason. What came out is in the
 [decision log](../DECISION_LOG.md).
 
+With `LANGFUSE_*` keys in `.env`, a run also appears in [Langfuse](https://langfuse.com): the
+cases as the dataset `abb-dev-cases`, an experiment per option and repeat, and for every answer
+a trace with its steps, the sources the model saw, and its scores.
+
 ## Conversations
 
 `conversations.jsonl` holds 34 conversations that check what kind of reply each turn gets.

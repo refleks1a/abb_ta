@@ -13,6 +13,9 @@ the configurations meet the same network and load. Measured per answer:
   the question, the expected facts and the answer, not which configuration wrote it;
 - time to first words, tokens, and cost at the prices below.
 
+With Langfuse keys in the environment, the same run also appears there: an experiment per
+configuration and repeat, and a trace per answer (see `langfuse_report.py`).
+
 The result goes to `eval/results/`, with the commit, the snapshot's checksum, the models, the
 prompt version and the search settings.
 """
@@ -27,7 +30,7 @@ import sys
 import time
 from collections import defaultdict
 from collections.abc import AsyncGenerator, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, cast
 
@@ -41,6 +44,7 @@ from eval_support import (
     open_service,
     openai_key,
 )
+from langfuse_report import Report, configured, connect, upload_cases
 from openai import AsyncOpenAI, OpenAIError
 
 from abb_contracts.chat import (
@@ -188,6 +192,21 @@ class Result:
     tools: tuple[str, ...] = ()
     answer: str = ""
     error: str | None = None
+    # What the model saw, for Langfuse; left out of the recorded results.
+    sources: list[dict[str, Any]] = field(default_factory=list)
+
+
+def scores(result: Result) -> dict[str, tuple[float | bool, str | None]]:
+    """A result as Langfuse scores, each with a comment."""
+    values: dict[str, tuple[float | bool, str | None]] = {
+        "correct": (bool(result.correct), result.why or None),
+        "evidence in top 5": (result.top5, None),
+        "evidence seen": (result.seen, None),
+        "evidence cited": (result.cited, None),
+    }
+    if result.first_words is not None:
+        values["seconds to first words"] = (round(result.first_words, 2), None)
+    return values
 
 
 async def answer(
@@ -204,6 +223,15 @@ async def answer(
             result.answer, result.first_words = "", None
         elif isinstance(event, SourcesEvent):
             sources = {source.passage_id: source for source in event.sources}
+            result.sources = [
+                {
+                    "page": source.page_url,
+                    "section": " > ".join(source.heading_path),
+                    "text": source.text[:300],
+                    "holds_evidence": holds_evidence(case, source),
+                }
+                for source in event.sources
+            ]
             if first_search:
                 hits = [holds_evidence(case, source) for source in event.sources]
                 result.top5, result.seen, first_search = any(hits[:5]), any(hits), False
@@ -312,22 +340,38 @@ async def main() -> int:
     client = AsyncOpenAI(api_key=key, max_retries=3, timeout=60)
     slots = asyncio.Semaphore(args.parallel)
 
-    async def one(setup: Setup, case: dict[str, Any]) -> Result:
+    commit = await asyncio.to_thread(git_commit)
+    report: Report | None = None
+    if configured():
+        langfuse = connect()
+        items = await asyncio.to_thread(upload_cases, langfuse, cases)
+        about = {"commit": commit, "snapshot": FROZEN_CHECKSUM, "prompt": str(PROMPT_VERSION)}
+        report = Report(langfuse, items, about, scores)
+
+    async def one(setup: Setup, case: dict[str, Any], repeat: int) -> Result:
+        job = (setup.name, repeat, case["id"])
         async with slots:
-            result = await answer(services[setup.name], dataset.id, catalog, setup.name, case)
+            made = answer(services[setup.name], dataset.id, catalog, setup.name, case)
+            context = report.context_of(job) if report else None
+            result = await asyncio.create_task(made, context=context)
         await judge(client, case, result)
+        if report:
+            report.show_sources(job, result.sources)
+            report.finish(job, result)
         return result
 
-    jobs = [(setup, case) for setup in setups for case in cases for _ in range(args.runs)]
+    jobs = [(setup, case, run) for setup in setups for case in cases for run in range(args.runs)]
     random.Random(1).shuffle(jobs)
+    if report:
+        names = [(setup.name, run, case["id"]) for setup, case, run in jobs]
+        await report.open(args.experiment, commit, names)
     started = time.perf_counter()
-    results = await asyncio.gather(*(one(setup, case) for setup, case in jobs))
+    results = await asyncio.gather(*(one(setup, case, run) for setup, case, run in jobs))
 
     by_setup: dict[str, list[Result]] = defaultdict(list)
     for result in results:
         by_setup[result.setup].append(result)
     summary = {setup.name: summarize(by_setup[setup.name], setup.model) for setup in setups}
-    commit = await asyncio.to_thread(git_commit)
     record = {
         "experiment": args.experiment,
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -342,7 +386,10 @@ async def main() -> int:
         "runs": args.runs,
         "setups": [asdict(setup) for setup in setups],
         "summary": summary,
-        "results": [asdict(result) for result in sorted(results, key=lambda r: (r.case, r.setup))],
+        "results": [
+            {name: value for name, value in asdict(result).items() if name != "sources"}
+            for result in sorted(results, key=lambda r: (r.case, r.setup))
+        ],
     }
     path = EVAL / "results" / f"{datetime.now(UTC):%Y-%m-%d}-{args.experiment}.json"
     path.parent.mkdir(exist_ok=True)
@@ -361,6 +408,8 @@ async def main() -> int:
     for (case_id, name), reasons in sorted(wrong.items()):
         print(f"  {case_id} [{name}] {len(reasons)}x {reasons[0]}")
     print(f"\n{path.name}; took {time.perf_counter() - started:.0f} s")
+    for url in await report.close() if report else []:
+        print(url)
     return 0
 
 

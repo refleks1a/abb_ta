@@ -698,10 +698,11 @@ class _Answer:
 
     def _count(self, usage: Usage, span: Span) -> None:
         model = self.service.model.model
-        span.set_attribute("model", model)
+        # OpenTelemetry's names for model calls, which receivers read costs from.
+        span.set_attribute("gen_ai.request.model", model)
         for direction, tokens in (("input", usage.input_tokens), ("output", usage.output_tokens)):
             telemetry.MODEL_TOKENS.labels(model, direction).inc(tokens)
-            span.set_attribute(f"tokens.{direction}", tokens)
+            span.set_attribute(f"gen_ai.usage.{direction}_tokens", tokens)
         self.counted_usage = True
         self.input_tokens += usage.input_tokens
         self.output_tokens += usage.output_tokens
