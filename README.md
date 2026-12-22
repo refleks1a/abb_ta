@@ -45,7 +45,14 @@ open http://127.0.0.1:8000              # upload, chat, chart, search, service c
 curl http://127.0.0.1:8000/readyz       # api → database, api → rag → database
 ```
 
-In the page, **Upload dataset** takes a scraper export (see below). The browser keeps a
+The repository holds an export of the site from 20 December 2026, so nothing has to be collected
+first. Unpack it, then choose `data/abb-2026-12-20.json` in the page:
+
+```bash
+gunzip -k data/abb-2026-12-20.json.gz
+```
+
+In the page, **Upload dataset** takes this file, or a newer scraper export (see below). The browser keeps a
 compressed copy in local storage and the server indexes it. A full index of the
 19 MiB export takes about 5 minutes and costs about $0.09 in embeddings. Uploading it again
 reuses the earlier vectors, so only new or changed passages are embedded.

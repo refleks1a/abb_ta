@@ -4,7 +4,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 
 ## 2026-12-22 — Day 6: no hosting, a fair measurement, a clean install
 
-- **Resume here.** Day 7: rehearse with [DEMO.md](./DEMO.md), check every point of the brief once more, and prepare what goes to HR. Decide how a reviewer gets the data file: it is not in Git, and collecting it takes 25 minutes to an hour.
+- **Resume here.** Day 7: rehearse with [DEMO.md](./DEMO.md), check every point of the brief once more, and prepare what goes to HR. A reviewer finds the data in `data/abb-2026-12-20.json.gz`; the README says how to use it.
 - **Work completed.** Usage limits and the retirement of old snapshots (both off by default), deployment scripts for Cloud Run and Neon (never run on the real services), a full content security policy, `scripts/make_cases.py` with 120 generated questions, the grader's kinds of mistakes, the demo script. **Tests:** 380.
 - **Decisions.** See the [decision log](./DECISION_LOG.md): the demo runs from the user's Mac; 8 passages and the small embedding model stay.
 - **Results.** On 60 unseen questions: 83% of answers fully right, 7% wrong. The Day 6 acceptance passed on a clean install.

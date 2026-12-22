@@ -22,11 +22,11 @@ The seed cases (`seed.jsonl`) come from pages inspected on 2026-12-20; `day4.jso
 
 ## Frozen export
 
-Cases are checked against `data/exports/abb-2026-12-20.json` (third full crawl, not
-committed), SHA-256
+Cases are checked against the third full crawl, in the repository as
+`data/abb-2026-12-20.json.gz`. Unpacked, its SHA-256 is
 `7bd85c339f86cb7a109b8496232bd373b42f212e9a6e2d1a2f6887d3c1f98ff1`. Every evidence quote
 was confirmed present in it on 2026-12-20. Verify a copy with
-`shasum -a 256 data/exports/abb-2026-12-20.json`.
+`gunzip -c data/abb-2026-12-20.json.gz | shasum -a 256`.
 
 `scripts/check_retrieval.py` asks each question through the running API and reports the rank
 of its evidence among every passage the answer model would see. A follow-up is asked alone

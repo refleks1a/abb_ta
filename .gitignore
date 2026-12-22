@@ -29,3 +29,6 @@ data/
 
 # Deployment settings, with the database owner's password
 deploy/.env.deploy
+
+# The export, unpacked for uploading
+data/*.json
