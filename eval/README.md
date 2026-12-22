@@ -64,6 +64,20 @@ a trace with its steps, the sources the model saw, and its scores. The time of a
 whole includes waiting for a free slot; the step `answer` is the time of the answer itself. Both
 comparisons use about 6,000 of the free plan's 50,000 units a month.
 
+## Questions from random passages
+
+`generated/dev.jsonl` and `generated/holdout.jsonl` hold 60 questions each, written by
+`scripts/make_cases.py` from passages picked by chance. **Do not read the holdout file or its
+failures;** once read, it is a tuning set. The script therefore prints only its scores:
+
+```bash
+uv run --env-file .env python scripts/compare.py unseen --runs 3
+uv run --env-file .env python scripts/compare.py final --runs 5      # the 9 reserved cases
+```
+
+On 2026-12-22: 83% of 180 answers had every expected fact, 7% were wrong, and the rest were
+incomplete, gave two values, or did not find it.
+
 ## Conversations
 
 `conversations.jsonl` holds 34 conversations that check what kind of reply each turn gets.

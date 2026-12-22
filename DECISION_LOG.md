@@ -703,6 +703,44 @@ These entries record choices made before implementation. The checks in the last 
 - **Decision or observation** — Decided with the user: the demo runs from the Mac. This replaces the entry "Host on Cloud Run and Neon, for free". The usage limits and the retirement of old snapshots stay, off by default. The deployment scripts stay as an option that has not been tried.
 - **Practice to keep or change** — Try the limits of a platform locally before signing up for it: `docker run --cpus 0.1 --memory 512m` answered the question in a few minutes.
 
+## 2026-12-22 — How good are the answers? Measured on questions nothing was tuned on
+
+- **Context and evidence** — The 9 cases reserved for the end were run: 21 of 45 answers correct, against 64 to 66 of 66 on the cases used for tuning. Two of the 9 labels asked for more than the question did, which makes it about 31 of 45. Three questions failed for a real reason: search ranked the right passage below the eight the model sees.
+- **Decision or observation** —
+  - **22 cases written by hand were too few, and too much like what the author had in mind.** `scripts/make_cases.py` lets chance pick passages, has a model write what a customer could ask about them, and has a second call check each question. That gave 120: 60 for tuning, and 60 whose questions and answers nobody reads, only their scores.
+  - **The result to quote is that of the 60 unseen questions,** three answers each:
+
+    | | Answers | Share |
+    |---|---|---|
+    | Every expected fact | 149 | 83% |
+    | A part missing | 9 | 5% |
+    | The right value and another one | 4 | 2% |
+    | "Not in the data", though it is | 6 | 3% |
+    | Wrong | 12 | 7% |
+
+  - **The grader now tells these apart.** Leaving out a detail and stating something false are not the same mistake.
+- **Tried, and not worth it** (on the 60 tuning questions, 120 answers each) —
+
+  | | Right passage seen | Correct |
+  |---|---|---|
+  | **As shipped: 8 passages, small embedding model** | 88 | 87 |
+  | 16 passages | 94 | 92 |
+  | Large embedding model, 8 passages | 94 | 90 |
+  | Large embedding model, 16 passages | 108 | 95 |
+
+  - 16 passages lost 6 of 234 replies in the conversations, one follow-up every time, and cost half as much again.
+  - The large model finds more, above all for English questions about pages that exist only in Azerbaijani, but the answers improve within chance. Every snapshot would have to be embedded again.
+  - Reserved places for the best matches by meaning, as keyword matches have, changed nothing.
+- **What goes wrong most** — ABB's own pages disagree (DigiDeposit "up to 18 months" on one and 36 on another; two maximum mortgage terms), old news and campaigns read like current offers, and English or Russian questions meet pages whose text is in Azerbaijani.
+- **Practice to keep or change** — Keep a set nobody looks at from the first day, and let someone other than the author write it. The high scores of Days 4 and 5 compared options fairly, but said little about how good the answers are.
+- **Follow-up** — Date the sources: prefer a product page over an old news item when they disagree.
+
+## 2026-12-22 — A full content security policy
+
+- **Decision or observation** — The page may load scripts only from itself and contact only its own API; with accounts, also what Firebase sign-in needs. Text from a crawled page or an answer that contained a script could neither run nor send anything away.
+- **Results** — Checked in Chrome: a comparison and the sign-in form load without a violation, an injected script does not run, and a request to another site is blocked.
+- **Found on the way** — A refresh test failed once in many runs. The time of a click came from the database's clock and was compared with the service's; Docker's clock can fall behind the Mac's. That is the likely cause, though the clocks agreed when looked at later. One clock is used now.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

@@ -102,8 +102,8 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 **Changed on 2026-12-22, with the user:** no public hosting. The demo runs from the user's Mac, and a reviewer runs the app with Docker Compose. Google Cloud asked for a card and a $50 hold, and the brief asks for a Docker image and a live demo, not for a website. See the decision log.
 
 - Done: usage limits per address, per person and in total, off by default; scripts for a deployment to Cloud Run and Neon, kept in `deploy/` and never run on the real services.
-- A full content security policy, tested with the real sign-in.
-- Run the reserved evaluation cases against the chosen configuration. Record observed limitations.
+- Done: a full content security policy.
+- Done: the reserved evaluation cases, which showed that the earlier scores were too good, and a new set of 60 unseen questions: 83% fully right, 7% wrong.
 - Check in a fresh browser that a reviewer can upload, chat, compare cards, inspect sources, and view charts.
 
 - [ ] **Acceptance check.** From a fresh browser session on a clean Compose start, complete a cited conversation, a comparison and a location question, and see them in the chart.

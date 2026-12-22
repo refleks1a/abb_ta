@@ -207,3 +207,17 @@ To check retrieval on the labeled cases against the running stack:
 To check the answers themselves with the real model (about $0.02 a run):
 `uv run --env-file .env python scripts/check_answers.py`.
 To compare search methods or answer models: `scripts/compare.py` ([eval/README.md](./eval/README.md)).
+
+## Results and known limits
+
+On 60 questions that nothing was tuned on, 83% of the answers had every expected fact, 7% were
+wrong, and the rest were incomplete, gave two values or did not find the answer
+([how this was measured](./eval/README.md)). First words appear after about 1.4 seconds, and
+1,000 answers cost about $0.40.
+
+- Where the bank's own pages disagree, the answer may give both values or the older one.
+- News and past campaigns are part of the data, and can read like current offers.
+- 18 scanned PDFs without a text layer are left out.
+- Distances to branches and ATMs are straight lines.
+
+[DEMO.md](./DEMO.md) is a script for showing the app.

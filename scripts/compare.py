@@ -5,9 +5,11 @@
     uv run --env-file .env python scripts/compare.py final     [--runs 5]
 
 `final` and `unseen` check the app as it ships on questions that nothing was tuned on: the
-`holdout` cases, and the generated ones (`make_cases.py`), whose questions are not printed. Each configuration answers every `dev` case with the RAG service's own code, on the frozen
-snapshot; only what is compared differs. All answers are shuffled and run side by side, so
-the configurations meet the same network and load. Measured per answer:
+`holdout` cases, and the generated ones (`make_cases.py`), whose questions are not printed.
+Each configuration answers every `dev` case with the RAG service's own code, on the frozen
+snapshot; only what is compared differs. All answers are shuffled and run side by side, so the
+configurations meet the same network and load.
+Measured per answer:
 
 - evidence among the first five passages, and among all the model saw at first;
 - whether the answer cites a passage that holds the evidence;
@@ -354,6 +356,14 @@ def git_commit() -> str:
     return git("rev-parse", "--short", "HEAD") + ("-dirty" if changed else "")
 
 
+def cases_for(experiment: str) -> list[dict[str, Any]]:
+    if experiment == "final":
+        return holdout_cases()
+    if experiment in ("passages", "unseen"):
+        return generated_cases("dev" if experiment == "passages" else "holdout")
+    return dev_cases()
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("experiment", choices=list(EXPERIMENTS))
@@ -366,11 +376,7 @@ async def main() -> int:
         dataset = await frozen_dataset(session)
         catalog = await load_catalog(session, dataset.id)
     setups = EXPERIMENTS[args.experiment]
-    cases = {
-        "final": holdout_cases,
-        "passages": lambda: generated_cases("dev"),
-        "unseen": lambda: generated_cases("holdout"),
-    }.get(args.experiment, dev_cases)()
+    cases = cases_for(args.experiment)
     tuning = args.experiment in ("retrieval", "models")
     services = {
         setup.name: setup.service(base, key, settings.answer_max_output_tokens) for setup in setups

@@ -47,7 +47,9 @@ stored conversations and the Langfuse traces instead.
   takes a fraction of a second.
 - **How do you know it does not make things up?** An answer without a valid citation is
   replaced. A table cell must cite its own card and be the right kind of value.
-- **How good is it?** See the results in the [decision log](./DECISION_LOG.md), including the
-  check on questions nothing was tuned on, which was worse than the first scores.
-- **What would you do next?** Better matching of English and Russian questions to pages that
-  exist only in Azerbaijani, and hosting.
+- **How good is it?** On 60 questions that nothing was tuned on, 83% of answers had every
+  expected fact and 7% were wrong. The first scores were near 100%, on questions the system had
+  been tuned with; a separate set showed they were too good. Most mistakes come from pages of
+  the bank that disagree, or from old news.
+- **What would you do next?** Prefer a product page over an old news item when they disagree,
+  and match English and Russian questions better to pages that exist only in Azerbaijani.
