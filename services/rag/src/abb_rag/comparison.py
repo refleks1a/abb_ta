@@ -1,13 +1,13 @@
 """Compare cards side by side, each value checked against that card's own pages.
 
 Every card is searched on its own, so a card with much text cannot crowd out another. The
-model writes one JSON object per line, one line per attribute, so rows can be shown as they
-arrive. A cell counts only when it cites a source of its own card; any other cell is
-replaced by a fixed sentence saying the uploaded data does not state it.
+model writes the table as JSON that OpenAI holds to a schema, so no row can be malformed or
+short of a cell, and each row is shown as soon as it is written. A cell counts only when it
+cites a source of its own card; any other is replaced by a fixed sentence saying the
+uploaded data does not state it.
 """
 
 import json
-import logging
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -22,12 +22,11 @@ from abb_contracts.chat import (
     RowEvent,
     Source,
 )
+from abb_rag.answer_model import JsonSchema
 from abb_rag.cards import MAIN_LANGUAGE, Card, key_passages
 from abb_rag.guardrails import NOT_STATED, Language
 from abb_rag.prompts import answer_in, cited_numbers, sources_text, without_citations
 from abb_rag.retrieval import as_source, merged, nearest
-
-log = logging.getLogger(__name__)
 
 TABLES_PER_PAGE = 2  # a card page's summary and its tariffs
 CLOSEST_PER_CARD = 4
@@ -102,28 +101,45 @@ def comparison_prompt(
         )
     ]
     wanted = "; ".join(attributes[:MAX_ATTRIBUTES]) or "(none named)"
-    asked = f"Requested attributes: {wanted}\n\nQuestion: {question}\n{answer_in(shown_language)}"
-    return "\n\n".join([*groups, asked])
+    names = ", ".join(card.name(language) for card in evidence.cards)
+    count = f"The table compares {len(evidence.cards)} cards, one cell each: {names}"
+    asked = f"Question: {question}\n{answer_in(shown_language)}"
+    return "\n\n".join([*groups, count, f"Requested attributes: {wanted}", asked])
 
 
-def parse_row(line: str, evidence: CardEvidence, language: Language) -> RowEvent | None:
-    """One line of the model's output as a checked row, or None when it is not a row."""
-    try:
-        data = json.loads(line)
-    except ValueError:
-        return None
+def table_schema(cards: int) -> JsonSchema:
+    """The table as the model must write it. A named field per card, rather than a list,
+    makes every row hold exactly one cell for each."""
+    columns = [f"card_{number}" for number in range(1, cards + 1)]
+    row = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["attribute", *columns],
+        "properties": {
+            "attribute": {"type": "string"},
+            **{column: {"type": ["string", "null"]} for column in columns},
+        },
+    }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["rows"],
+        "properties": {"rows": {"type": "array", "items": row}},
+    }
+
+
+def checked_row(data: object, evidence: CardEvidence, language: Language) -> RowEvent | None:
+    """One row the model wrote, each cell checked; None when it names no attribute."""
     if not isinstance(data, dict):
         return None
-    attribute, cells = data.get("attribute"), data.get("cells")
+    attribute = data.get("attribute")
     if not isinstance(attribute, str) or not attribute.strip():
-        return None
-    if not isinstance(cells, list) or len(cells) != len(evidence.cards):
         return None
     return RowEvent(
         attribute=attribute.strip(),
         cells=[
-            _checked(cell, sources, language)
-            for cell, sources in zip(cells, evidence.by_card, strict=True)
+            _checked(data.get(f"card_{number}"), sources, language)
+            for number, sources in enumerate(evidence.by_card, 1)
         ],
     )
 
@@ -139,27 +155,31 @@ def _checked(cell: object, sources: Sequence[Source], language: Language) -> Com
 
 
 class RowReader:
-    """Turns streamed text into rows, one per finished line."""
+    """Turns the streamed `{"rows": [...]}` into checked rows, each as soon as it closes."""
 
     def __init__(self, evidence: CardEvidence, language: Language) -> None:
         self.evidence = evidence
         self.language = language
         self._pending = ""
+        self._in_rows = False
+        self._decoder = json.JSONDecoder()
 
     def feed(self, piece: str) -> list[RowEvent]:
-        *lines, self._pending = (self._pending + piece).split("\n")
-        return self._rows(lines)
-
-    def finish(self) -> list[RowEvent]:
-        lines, self._pending = [self._pending], ""
-        return self._rows(lines)
-
-    def _rows(self, lines: list[str]) -> list[RowEvent]:
+        self._pending += piece
+        if not self._in_rows:
+            _, opened, rest = self._pending.partition("[")
+            if not opened:
+                return []
+            self._in_rows, self._pending = True, rest
         rows = []
-        for line in filter(None, (line.strip() for line in lines)):
-            row = parse_row(line, self.evidence, self.language)
-            if row is None:  # a code fence or a cut-off line; the log keeps no text
-                log.warning("skipped a comparison line that is not a row")
-            else:
+        while "}" in self._pending:
+            self._pending = self._pending.lstrip(" \t\r\n,")
+            try:
+                data, end = self._decoder.raw_decode(self._pending)
+            except ValueError:  # the row is not finished, or the list has ended
+                break
+            self._pending = self._pending[end:]
+            row = checked_row(data, self.evidence, self.language)
+            if row is not None:
                 rows.append(row)
         return rows

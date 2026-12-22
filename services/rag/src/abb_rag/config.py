@@ -48,7 +48,7 @@ class Settings(BaseSettings):
         "earlier ones",
     )
     answer_max_output_tokens: int = Field(
-        default=1500, description="Cap on answer tokens, including any reasoning tokens"
+        default=2500, description="Cap on answer tokens, including any reasoning tokens"
     )
     moderation_model: str | None = Field(
         default="omni-moderation-latest",

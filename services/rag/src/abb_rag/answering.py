@@ -47,8 +47,15 @@ from abb_contracts.chat import (
 from abb_contracts.snapshots import CardType
 from abb_rag.answer_model import AnswerModel, ChatMessage, GenerationError, ToolCall, Usage
 from abb_rag.cards import MAIN_LANGUAGE, Card, CardCatalog, key_passages
-from abb_rag.comparison import CardEvidence, RowReader, comparison_prompt, gather_evidence
+from abb_rag.comparison import (
+    CardEvidence,
+    RowReader,
+    comparison_prompt,
+    gather_evidence,
+    table_schema,
+)
 from abb_rag.embeddings import Embedder, EmbeddingError
+from abb_rag.errors import DATABASE_UNAVAILABLE, UNREACHABLE
 from abb_rag.guardrails import (
     DECLINED,
     NOT_FOUND,
@@ -84,13 +91,22 @@ _TRAILING_NOTE = re.compile(r"\s*\([^()]*\)$")  # "TamKart Platinum (credit card
 _GENERIC_WORDS = set(
     "abb visa mc card kart карта kredit credit кредит debet debit дебет".split()  # noqa: SIM905
 )
+_COMPARATIVE = re.compile(
+    r"\bhans[ıi]\w*\b.*\b(daha|ən|en)\b"
+    r"|\bwhich\b.*\b(more|less|better|best|(?:low|high|cheap|long|short|bigg|larg|small)e(?:r|st))\b"
+    r"|\b(как|котор)\w+\b.*\b(ниже|выше|дешевле|дороже|лучше|больше|меньше|выгоднее|дольше)\b"
+)
+_AZ_ENDINGS = re.compile(r"(?:n?[ıiuü]n?|n?d[aə]n?|y?l[aə]|l[aə]r|d[ıiuü]r|y?[aə]|s[ıiuü])*")
 # What the model is told when it calls a tool with arguments that cannot be used.
 REFUSALS = {
     "search": "The query was empty.",
     "ask_which_product": "Do not ask. Either fewer than two of these products exist, or the "
-    "question already names the one it means. To compare that one with the product under "
-    "discussion, call `compare_cards`; otherwise answer about it.",
-    "compare_cards": "Name at least two different cards from the list.",
+    "question already names the one it means, or it asks which of them is better in some way: "
+    "then compare them all with `compare_cards`. To compare that one with the product under "
+    "discussion, call `compare_cards`; otherwise answer now, for "
+    "each product and version it names.",
+    "compare_cards": f"A comparison takes two to {MAX_COMPARED} different cards from the list. "
+    "For more, call `list_cards`; for something else, answer from the sources.",
 }
 
 
@@ -108,13 +124,13 @@ class AnswerService:
 
 
 def reply_language(request: AnswerRequest, cards: CardCatalog) -> Language | None:
-    """The language to reply in, when the question shows it. A question that only names a
-    product ("TamKart Gold") continues in the language of the question before it."""
-    text = cards.without_names(request.question)
-    only_a_name = picked_option(request.question, request.history) or not text
-    if request.history and only_a_name:
-        text = cards.without_names(request.history[-1].question)
-    return shown_language(text)
+    """The language to reply in, when the conversation shows it. A question that does not
+    show its own ("TamKart Gold", "cashback?") continues in that of the ones before it."""
+    questions = [turn.question for turn in request.history]
+    if not picked_option(request.question, request.history):
+        questions.append(request.question)
+    shown = (shown_language(cards.without_names(text)) for text in reversed(questions))
+    return next((language for language in shown if language), None)
 
 
 async def answer_events(
@@ -162,6 +178,13 @@ class _Answer:
                     # Set first: a reader may stop as soon as it has the last event.
                     finished = isinstance(event, DoneEvent | ErrorEvent)
                     yield event
+        except UNREACHABLE as exc:
+            finished = True
+            log.warning(
+                "database unavailable while answering",
+                extra={"fields": {**self.log_fields, "error_type": type(exc).__name__}},
+            )
+            yield ErrorEvent(message=DATABASE_UNAVAILABLE)
         except (EmbeddingError, GenerationError) as exc:
             finished = True
             log.warning("answer failed", extra={"fields": {**self.log_fields, "error": str(exc)}})
@@ -333,13 +356,14 @@ class _Answer:
         arguments = call.parsed()
         if call.name == "ask_which_product":
             options = self._valid_options(arguments.get("options"))
-            if len(options) < 2 or self._already_named(options):
+            if len(options) < 2 or self._already_named(options) or _chooses(self.request.question):
                 return None
             return self._clarify(options)
         if call.name == "compare_cards":
             cards = self._named_cards(arguments.get("cards"))
             attributes = _strings(arguments.get("attributes"))
-            return self._compare_named(cards, attributes) if len(cards) >= 2 else None
+            if 2 <= len(cards) <= MAX_COMPARED:
+                return self._compare_named(cards, attributes)
         return None
 
     async def _clarify(self, options: list[str]) -> AsyncGenerator[Contract]:
@@ -379,7 +403,9 @@ class _Answer:
         ]
         reader = RowReader(evidence, self.language)
         cited: list[UUID] = []
-        stream = self.service.model.stream(messages, (), self.request.safety_identifier)
+        stream = self.service.model.stream(
+            messages, (), self.request.safety_identifier, table_schema(len(evidence.cards))
+        )
         async with aclosing(stream) as pieces:
             async for piece in pieces:
                 if isinstance(piece, Usage):
@@ -389,10 +415,6 @@ class _Answer:
                         self._first_text()
                         cited += [id_ for cell in row.cells for id_ in cell.cited_passage_ids]
                         yield row
-        for row in reader.finish():
-            self._first_text()
-            cited += [id_ for cell in row.cells for id_ in cell.cited_passage_ids]
-            yield row
         if cited:
             yield self._done(reply_type=ReplyType.COMPARISON, cited=list(dict.fromkeys(cited)))
         else:
@@ -413,7 +435,11 @@ class _Answer:
             kind = str(arguments.get("card_type"))
             result = self._add(await self._listed(kind, bool(arguments.get("with_tariffs"))))
             self._step(call.name, kind, started)
-            return f"{result}\n\nName every card that fits, each followed by its own [n]."
+            count = len(self.cards.of_type(_card_type(kind)))
+            return (
+                f"{result}\n\nThese are all {count} of the bank's cards of this type. Name every "
+                "one that fits the question, each followed by its own [n]."
+            )
         self._step(call.name, f"refused: {call.arguments[:200]}", started)
         return REFUSALS.get(call.name, "This tool does not exist.")
 
@@ -429,8 +455,7 @@ class _Answer:
     async def _listed(self, kind: str, with_tariffs: bool) -> list[Source]:
         """Each card's summary, and its tariffs when asked for, from its page in the reply's
         language, or the Azerbaijani one."""
-        card_type = CardType(kind) if kind in set(CardType) else None
-        cards = self.cards.of_type(card_type)
+        cards = self.cards.of_type(_card_type(kind))
         pages = [card.page_ids((self.language, MAIN_LANGUAGE))[:1] for card in cards]
         async with self.service.sessions() as session:
             found = await key_passages(
@@ -446,7 +471,7 @@ class _Answer:
     def _named_cards(self, names: object) -> list[Card]:
         found = (self.cards.by_name(name, self.language) for name in _strings(names))
         cards = {card.card_id: card for card in found if card}
-        return list(cards.values())[:MAX_COMPARED]
+        return list(cards.values())
 
     def _already_named(self, options: list[str]) -> bool:
         """Whether the question itself names what it is about: "compare it with TamKart
@@ -456,7 +481,7 @@ class _Answer:
         words = _words(self.request.question)
         names = {frozenset(_words(option) - _GENERIC_WORDS) for option in options}
         named = any(
-            name and all(any(word.startswith(part) for word in words) for part in name)
+            name and all(any(_is_form_of(word, part) for word in words) for part in name)
             for name in names
         )
         return named and len(names) > 1
@@ -475,7 +500,9 @@ class _Answer:
         named = [
             found[0].name(self.language) if len(found := self.cards.like(option)) == 1 else option
             for option in offered
-            if self.cards.like(option) or " ".join(option.split()).casefold() in known
+            if len(self.cards.like(option)) == 1
+            or any(" ".join(option.split()).casefold() in name for name in self.cards.all_names())
+            or " ".join(option.split()).casefold() in known
         ]
         return list(dict.fromkeys(named))[:MAX_OPTIONS]
 
@@ -561,6 +588,23 @@ def _query(call: ToolCall) -> str:
 
 def _words(text: str) -> set[str]:
     return set(re.findall(r"\w+", text.casefold()))
+
+
+def _card_type(kind: str) -> CardType | None:
+    """The type the model asked for; None for "all"."""
+    return CardType(kind) if kind in set(CardType) else None
+
+
+def _chooses(question: str) -> bool:
+    """Whether the question asks which product has more or less of something: it is then
+    about all of them, and "which one do you mean?" would be no answer."""
+    return _COMPARATIVE.search(question.casefold()) is not None
+
+
+def _is_form_of(word: str, name: str) -> bool:
+    """Whether `word` is `name`, or it with Azerbaijani endings: "Platinumla", "Goldun". Not
+    any longer word: "maximum" does not name TamKart Max, nor "TamKart" the card Tam Visa."""
+    return word.startswith(name) and _AZ_ENDINGS.fullmatch(word[len(name) :]) is not None
 
 
 def _strings(value: object) -> list[str]:

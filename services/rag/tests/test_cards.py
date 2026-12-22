@@ -9,7 +9,7 @@ import pytest
 from abb_contracts.chat import Source
 from abb_contracts.snapshots import CardType, PassageType
 from abb_rag.cards import Card, build_catalog
-from abb_rag.comparison import CardEvidence, RowReader
+from abb_rag.comparison import CardEvidence, RowReader, table_schema
 
 SITE = "https://abb-bank.az"
 
@@ -60,43 +60,60 @@ def evidence() -> CardEvidence:
     return CardEvidence(cards, [[_source(1), _source(2)], [_source(3)]])
 
 
-def test_rows_are_read_as_their_lines_finish(evidence: CardEvidence) -> None:
+def _table(*rows: dict[str, object]) -> str:
+    return json.dumps({"rows": list(rows)}, ensure_ascii=False)
+
+
+def test_rows_are_read_as_each_one_closes(evidence: CardEvidence) -> None:
     reader = RowReader(evidence, "az")
-    assert reader.feed('{"attribute": "Faiz", "cells": ["22% [1]",') == []
-    [row] = reader.feed(' "27% [3]"]}\n{"attr')
+    assert reader.feed('{"ro') == []
+    assert reader.feed('ws": [{"attribute": "Faiz {illik}", "card_1": "22% [1]",') == []
+    [row] = reader.feed(' "card_2": "27% [3]"},\n {"attr')
+    assert row.attribute == "Faiz {illik}"  # braces in a value do not end the row
     assert [cell.text for cell in row.cells] == ["22%", "27%"]
-    [last] = (
-        reader.feed('ibute": "Limit", "cells": ["30 000 AZN [2, 1]", null]}') or reader.finish()
-    )
+    [last] = reader.feed('ibute": "Limit", "card_1": "30 000 AZN [2, 1]", "card_2": null}]}')
     assert last.cells[0].cited_passage_ids == [
         evidence.by_card[0][1].passage_id,
         evidence.by_card[0][0].passage_id,
     ]
     assert last.cells[1].text == "Yüklənmiş məlumatlarda tapılmadı"
+    assert reader.feed("\n") == []
+
+
+def test_rows_do_not_depend_on_how_the_text_is_cut(evidence: CardEvidence) -> None:
+    text = _table(
+        {"attribute": "Faiz", "card_1": "22% [1]", "card_2": "27% [3]"},
+        {"attribute": "Müddət", "card_1": None, "card_2": "5 il [3]"},
+    )
+    whole = RowReader(evidence, "az").feed(text)
+    reader = RowReader(evidence, "az")
+    assert [row for char in text for row in reader.feed(char)] == whole
+    assert len(whole) == 2
+
+
+def test_a_table_cut_off_at_the_token_limit_keeps_its_finished_rows(
+    evidence: CardEvidence,
+) -> None:
+    text = _table(
+        {"attribute": "Rate", "card_1": "22% [1]", "card_2": "27% [3]"},
+        {"attribute": "Term", "card_1": "5 years [1]", "card_2": "5 years [3]"},
+    )
+    assert [row.attribute for row in RowReader(evidence, "en").feed(text[:-20])] == ["Rate"]
 
 
 @pytest.mark.parametrize(
-    "line",
-    [
-        "```json",
-        "[1, 2]",
-        '{"attribute": "Faiz", "cells": ["22% [1]"]}',  # a cell short
-        '{"attribute": "", "cells": ["22% [1]", null]}',
-        '{"attribute": "Faiz", "cells": "22%"}',
-        '{"attribute": "Faiz", "cells": ["22',
-    ],
-)
-def test_lines_that_are_not_rows_are_skipped(line: str, evidence: CardEvidence) -> None:
-    assert RowReader(evidence, "en").feed(line + "\n") == []
-
-
-@pytest.mark.parametrize(
-    "cell", ["27%", "27% [1]", "[3]", "27% [9]", 27, "Not stated [3]", "Не указано. [3]"]
+    "cell", ["27%", "27% [1]", "[3]", "27% [9]", None, "Not stated [3]", "Не указано. [3]"]
 )
 def test_a_cell_without_a_source_of_its_own_card_is_unknown(
     cell: object, evidence: CardEvidence
 ) -> None:
-    line = json.dumps({"attribute": "Rate", "cells": ["22% [1]", cell]})
-    [row] = RowReader(evidence, "en").feed(line + "\n")
+    text = _table({"attribute": "Rate", "card_1": "22% [1]", "card_2": cell})
+    [row] = RowReader(evidence, "en").feed(text)
     assert row.cells[1].text == "Not found in the uploaded data"
     assert row.cells[1].cited_passage_ids == []
+
+
+def test_the_table_schema_has_one_field_per_card() -> None:
+    row = table_schema(3)["properties"]["rows"]["items"]
+    assert row["required"] == ["attribute", "card_1", "card_2", "card_3"]
+    assert row["additionalProperties"] is False

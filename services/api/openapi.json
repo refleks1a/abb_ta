@@ -679,7 +679,7 @@
                   "type": "string"
                 },
                 "type": "array",
-                "maxItems": 4,
+                "maxItems": 5,
                 "minItems": 2
               },
               {
@@ -1408,6 +1408,13 @@
                 "type": "null"
               }
             ]
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Options"
           }
         },
         "additionalProperties": false,
@@ -1423,7 +1430,8 @@
           "cited_passage_ids",
           "redactions",
           "error",
-          "comparison"
+          "comparison",
+          "options"
         ],
         "title": "RecentQuestion"
       },

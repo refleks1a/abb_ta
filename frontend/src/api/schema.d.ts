@@ -593,6 +593,8 @@ export interface components {
             /** Error */
             error: string | null;
             comparison: components["schemas"]["Comparison"] | null;
+            /** Options */
+            options: string[];
         };
         /**
          * RecentQuestions

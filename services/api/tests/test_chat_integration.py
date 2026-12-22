@@ -555,6 +555,7 @@ async def test_a_clarification_is_its_own_outcome(
         not_found = (await api.get("/api/messages", params={"outcome": "not_found"})).json()
         totals = (await api.get("/api/analytics/interactions")).json()["totals"]
     assert (listed["message_id"], listed["outcome"]) == (str(message.id), "clarified")
+    assert listed["options"] == ["TamKart Gold", "TamKart Max"]
     assert str(message.id) not in {item["message_id"] for item in not_found["questions"]}
     assert totals["clarified"] >= 1
     assert totals["completed"] >= sum(totals[key] for key in ("not_found", "declined", "clarified"))
@@ -610,3 +611,27 @@ async def test_cards_are_forwarded_in_the_language_asked_for(database_url: str) 
         path = f"/api/snapshots/{DATASET_ID}/cards"
         assert (await api.get(path, params={"language": "az"})).json()["cards"][0]["name"] == "az"
         assert (await api.get(path, params={"language": "de"})).status_code == 422
+
+
+async def test_a_question_made_longer_by_its_markers_is_still_answered(
+    converse: Callable[..., Any],
+) -> None:
+    """Markers can be longer than the numbers they replace, here past 2,000 characters."""
+    question = "4222222222222 " * 142
+    answered: Script = [DeltaEvent(text="2,5% [1]."), DONE]
+    first, _ = await converse(({"question": question}, answered), ({"question": "?"}, answered))
+    assert len(first.question) > 2000
+    assert first.status == "completed"
+    assert SENT[-1]["history"][0]["question"] == first.question
+
+
+async def test_line_separators_in_an_answer_do_not_cut_its_event_short(
+    ask: Callable[..., Any],
+) -> None:
+    """Scraped text holds Unicode line separators, which httpx reads as line ends."""
+    text = "Keşbek\u2028300 AZN\u2029aylıq\x85[1]."
+    script: Script = [DeltaEvent(text=text), DONE]
+    response, [message] = await ask(lambda: httpx.Response(200, content=_sse(script)))
+    assert message.status == "completed"
+    assert message.answer == text
+    assert _frames(response.text)[1] == ("delta", {"text": text})

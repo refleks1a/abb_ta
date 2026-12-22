@@ -32,8 +32,8 @@ _AZERBAIJANI_WORDS = frozenset(
 # Common English words that Azerbaijani typed without its letters never uses.
 _ENGLISH_WORDS = frozenset(
     (
-        "the what which who when where why how does do did are can could should would i my me "
-        "you your it its and or of for with from about compare list show tell give much many"
+        "the what which who when where why how does did are could should would my "
+        "you your its and or of for with from about compare list show tell give much many get have"
     ).split()
 )
 _WORDS = re.compile(r"[^\W\d_]+")
@@ -75,21 +75,24 @@ WHICH_PRODUCT: dict[Language, str] = {
 
 def shown_language(text: str) -> Language | None:
     """Azerbaijani, English or Russian, when the text shows which. A quarter or more
-    Cyrillic letters is Russian (Russian text often names products in Latin letters, and the
-    others rarely use Cyrillic at all); any letter or common word only Azerbaijani uses is
-    Azerbaijani; common English words are English."""
+    Cyrillic letters is Russian: Russian text often names products in Latin letters, and the
+    others rarely use Cyrillic at all. Between the other two, the words decide: those with a
+    letter only Azerbaijani has, or common in it, against common English ones. Capitalized
+    words with such a letter do not count against English, as names keep their letters:
+    "Where is the Nərimanov branch?"."""
     cyrillic = sum("а" <= char.lower() <= "я" or char in "ёЁ" for char in text)
     latin = sum((char.isascii() and char.isalpha()) or char in _AZERBAIJANI for char in text)
     if cyrillic and cyrillic * 4 >= cyrillic + latin:
         return "ru"
-    if any(char in _AZERBAIJANI for char in text):
-        return "az"
-    words = _WORDS.findall(text.lower())
-    if any(word in _AZERBAIJANI_WORDS for word in words):
-        return "az"
-    if any(word in _ENGLISH_WORDS for word in words):
+    words = _WORDS.findall(text)
+    spelled = [word for word in words if any(char in _AZERBAIJANI for char in word)]
+    azerbaijani = sum(word[0].islower() for word in spelled) + sum(
+        word.lower() in _AZERBAIJANI_WORDS for word in words
+    )
+    english = sum(word.lower() in _ENGLISH_WORDS for word in words)
+    if english and english >= azerbaijani:
         return "en"
-    return None
+    return "az" if azerbaijani or spelled else None
 
 
 def language_of(text: str) -> Language:

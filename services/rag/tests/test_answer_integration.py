@@ -18,6 +18,7 @@ from rag_test_support import (
     upload,
     wait_ready,
 )
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from abb_contracts.chat import AnswerRequest
 from abb_rag.answer_model import GenerationError, ToolCall, Usage
@@ -63,6 +64,7 @@ class ScriptedModel:
         messages: Sequence[dict[str, Any]],
         tools: Sequence[dict[str, Any]] = (),
         safety_identifier: str | None = None,
+        schema: dict[str, Any] | None = None,
     ) -> AsyncGenerator[str | ToolCall | Usage]:
         self.prompts.append(messages[1]["content"])
         self.calls.append(list(messages))
@@ -351,6 +353,10 @@ def test_a_clarification_without_two_known_products_is_refused(
         ("TamKart Platinumla müqayisə et", "answer"),  # with an Azerbaijani ending
         ("How much are TamKart Gold and TamKart Platinum?", "answer"),  # means both
         ("How much is it?", "clarification"),
+        ("Which has the lower rate?", "answer"),  # about both, so asking would not help
+        ("Hansının illik faizi daha aşağıdır?", "answer"),
+        ("У какой из них ставка ниже?", "answer"),
+        ("Which fee applies?", "clarification"),
     ],
 )
 def test_a_question_that_names_its_product_is_not_ambiguous(
@@ -422,10 +428,11 @@ def test_a_comparison_checks_every_cell_against_its_own_card(
         platinum = second[second.index("[") : second.index("]") + 1]
 
         async def pieces() -> AsyncGenerator[str | ToolCall | Usage]:
-            yield '{"attribute": "Service fee", "cells": ["30 AZN ' + gold + '", "100 A'
-            yield "ZN " + platinum + '"]}\n```\n'
+            yield '{"rows": [{"attribute": "Service fee", "card_1": "30 AZN ' + gold
+            yield '", "card_2": "100 AZN ' + platinum + '"},'
             # Platinum's cell cites Gold's source, so its value is not shown.
-            yield '{"attribute": "Cashback", "cells": ["5% ' + gold + '", "5% ' + gold + '"]}'
+            yield '{"attribute": "Cashback", "card_1": "5% ' + gold
+            yield '", "card_2": "5% ' + gold + '"}]}'
             yield Usage(500, 60)
 
         return pieces()
@@ -459,13 +466,63 @@ def test_a_comparison_checks_every_cell_against_its_own_card(
     }
 
 
+def test_no_connection_is_held_while_an_answer_streams(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    """Held connections would let ten simultaneous answers block every other one."""
+    pool = client.app.state.engine.pool  # type: ignore[attr-defined]
+    held: list[int] = []
+    original = model.stream
+
+    async def stream(*args: Any, **kwargs: Any) -> AsyncGenerator[str | ToolCall | Usage]:
+        held.append(pool.checkedout())
+        async for piece in original(*args, **kwargs):
+            yield piece
+
+    model.stream = stream  # type: ignore[method-assign]
+    model.pieces = ["30 AZN [1]."]
+    try:
+        _events(client, cards_id, "And the fee?", history=TWO_CARDS)
+        _events(client, cards_id, "Compare", compare=[GOLD, PLATINUM])
+    finally:
+        model.stream = original  # type: ignore[method-assign]
+    assert held == [0, 0]
+
+
+def test_too_many_cards_are_refused_not_silently_dropped(
+    client: TestClient, cards_id: str, model: ScriptedModel, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("abb_rag.answering.MAX_COMPARED", 1)
+    names = ["TamKart Gold Credit", "TamKart Platinum Credit"]
+    model.rounds = [
+        [tool("compare_cards", cards=names, attributes=[])],
+        ["30 AZN [1]."],
+    ]
+    done = _events(client, cards_id, "Compare them all")[-1][1]
+    assert done["reply_type"] == "answer"
+    assert "call `list_cards`" in model.calls[-1][-1]["content"]
+
+
+def test_a_lost_database_ends_the_stream_with_a_reason(
+    client: TestClient, cards_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def lost(*_: Any, **__: Any) -> None:
+        raise PoolTimeoutError("no connection became free")
+
+    monkeypatch.setattr("abb_rag.answering.hybrid", lost)
+    assert _events(client, cards_id, "Fee?")[-1] == (
+        "error",
+        {"message": "The database is unavailable."},
+    )
+
+
 def test_a_comparison_the_model_asks_for_names_real_cards(
     client: TestClient, cards_id: str, model: ScriptedModel
 ) -> None:
     names = ["TamKart Gold Credit", "TamKart Platinum Credit"]
     model.rounds = [
         [tool("compare_cards", cards=names, attributes=["Lounge"])],
-        ['{"attribute": "Lounge", "cells": [null, null]}'],
+        ['{"rows": [{"attribute": "Lounge", "card_1": null, "card_2": null}]}'],
     ]
     events = _events(client, cards_id, "Compare the lounges of Gold and Platinum")
     assert "Requested attributes: Lounge" in model.prompts[-1]
@@ -497,4 +554,8 @@ def test_two_versions_of_the_card_named_are_still_ambiguous() -> None:
 
     versions = ("TamKart Platinum Credit", "TamKart Platinum Debit")
     assert not named("How much is TamKart Platinum?", *versions)
+    # A longer word is not a card's name.
+    assert not named("What is the maximum on that TamKart?", "TamKart Classic", "TamKart Max")
+    assert not named("How much is TamKart?", "Tam Visa", "TamKart Gold")
+    assert named("TamKart Maxın faizi?", "TamKart Classic", "TamKart Max")
     assert named("How much are TamKart Gold and Platinum?", "TamKart Gold Credit", *versions)

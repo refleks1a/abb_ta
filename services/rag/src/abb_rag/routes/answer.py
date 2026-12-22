@@ -65,6 +65,9 @@ async def answer(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose different cards to compare."
         )
+    # Give the connection back now: this session would otherwise stay open while the answer
+    # streams, and ten simultaneous answers would use up the pool.
+    await session.close()
     settings: Settings = request.app.state.settings
     service = AnswerService(
         sessions=request.app.state.sessionmaker,

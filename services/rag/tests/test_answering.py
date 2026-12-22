@@ -74,6 +74,14 @@ def test_prompt_shows_earlier_turns_without_their_citation_numbers() -> None:
         ("Какая комиссия по карте?", "ru"),
         ("Комиссия по TamKart Classic Visa: 2,5%", "ru"),  # Latin product names, still Russian
         ("12345", "en"),
+        # Names keep their Azerbaijani letters in English questions.
+        ("What is the address of the Nərimanov branch?", "en"),
+        ("Who is Abbas İbrahimov?", "en"),
+        ("The Nərimanov branch is at 42 Ağa Nemətulla Street, Baku.", "en"),
+        ("Gənclik?", "az"),
+        ("What is the interest rate of TamKart Gold Kredit?", "en"),
+        ("“Pay the world” kampaniyası nədir və necə qoşulmaq olar?", "az"),
+        ("Can I get a kredit?", "en"),
     ],
 )
 def test_language_of(text: str, language: str) -> None:
@@ -97,6 +105,8 @@ CATALOG = CardCatalog(
         ("TamKart Gold", "Bəs onun keşbeki?", "az"),  # a name continues the conversation
         ("TamKart Gold?", None, None),  # nothing to go by: the model decides
         ("limit nedi", None, None),
+        ("cashback?", "TamKart Max kartının güzəşt müddəti nə qədərdir?", "az"),
+        ("What about cashback?", "TamKart Max kartının güzəşt müddəti nə qədərdir?", "en"),
     ],
 )
 def test_the_reply_language_ignores_card_names(

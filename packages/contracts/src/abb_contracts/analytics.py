@@ -64,6 +64,7 @@ class RecentQuestion(Contract):
     redactions: list[Redaction]
     error: str | None
     comparison: Comparison | None
+    options: list[str]
 
 
 class RecentQuestions(Contract):

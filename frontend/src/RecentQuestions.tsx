@@ -205,6 +205,7 @@ function Detail({ row, onOpen }: { row: RecentQuestion; onOpen: (passage: SavedP
       ) : (
         row.answer && <p className="answer-text">{row.answer}</p>
       )}
+      {row.options.length > 0 && <p className="note">Offered: {row.options.join(' · ')}</p>}
       {row.error && <p className="note error">{row.error}</p>}
       {row.redactions.length > 0 && (
         <p className="note">Sensitive numbers were removed from this question before it was saved.</p>

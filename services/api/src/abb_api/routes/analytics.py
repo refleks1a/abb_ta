@@ -185,5 +185,6 @@ def _recent(message: Message) -> RecentQuestion:
         cited_passage_ids=message.cited_passage_ids,
         redactions=[Redaction(value) for value in message.redactions],
         error=message.error,
+        options=message.options,
         comparison=Comparison.model_validate(message.comparison) if message.comparison else None,
     )

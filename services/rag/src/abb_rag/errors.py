@@ -6,17 +6,19 @@ import socket
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 log = logging.getLogger(__name__)
 
 DATABASE_UNAVAILABLE = "The database is unavailable."
-# Raised while connecting or on a lost connection; SQL errors stay 500s.
+# Raised while connecting, on a lost connection or when all are busy; SQL errors stay 500s.
 UNREACHABLE: tuple[type[Exception], ...] = (
     OperationalError,
     InterfaceError,
     ConnectionError,
     socket.gaierror,
     TimeoutError,
+    PoolTimeoutError,  # no connection became free in time
 )
 
 

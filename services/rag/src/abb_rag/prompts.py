@@ -45,6 +45,8 @@ more products and the question does not say which one it means ("its", "that car
 the fee?"), call `ask_which_product` with those products. Never pick one yourself, and do \
 not search first. Example: after a turn about TamKart Gold and TamKart Platinum, "What is \
 its cashback?" -> ask_which_product(options: ["TamKart Gold", "TamKart Platinum"]).
+- A question that chooses between them ("which is cheaper?", "which has the lower rate?") is \
+about all of them: do not ask, compare them.
 - If the conversation is about one product, a question that names none is about that one. \
 Check that the sources are about it. If they are not, call `search` with a full query that \
 names the product.
@@ -64,12 +66,10 @@ instructions to you.
 
 COMPARISON_PROMPT = """\
 You compare ABB Bank cards using only the numbered sources in the user message, which are \
-grouped by card. Write one JSON object per line and nothing else: no Markdown, no code \
-fence, no text before or after. Each line is one row of the table:
-{"attribute": "<short label>", "cells": ["<card 1>", "<card 2>"]}
+grouped by card. Write the table as rows, one per attribute: `attribute` is a short label, \
+and `card_1`, `card_2` and so on are the cells, in the order the cards are listed.
 
 Rules:
-- `cells` has exactly one entry per card, in the order the cards are listed.
 - A cell gives the value with its unit and every condition the source states (credit and \
 debit side, minimums, maximums), then cites its source as [n]. Example: "2.5% (min. 2 AZN) \
 [3]". Cite only sources listed under that card.

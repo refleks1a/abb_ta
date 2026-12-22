@@ -1,6 +1,7 @@
 """The chat model that writes answers: streamed text, tool calls and token usage."""
 
 import json
+import logging
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
@@ -9,8 +10,11 @@ import openai
 from openai import AsyncOpenAI, AsyncStream
 from openai.types.chat import ChatCompletionChunk
 
+log = logging.getLogger(__name__)
+
 type ChatMessage = dict[str, Any]
 type ToolSchema = dict[str, Any]
+type JsonSchema = dict[str, Any]
 
 
 class GenerationError(Exception):
@@ -49,7 +53,8 @@ class ToolCall:
 
 
 class AnswerModel(Protocol):
-    """Streams answer text, at most one tool call, then (optionally) the token usage."""
+    """Streams answer text, at most one tool call, then (optionally) the token usage. With a
+    `schema`, the text is one JSON value that matches it."""
 
     model: str
 
@@ -58,6 +63,7 @@ class AnswerModel(Protocol):
         messages: Sequence[ChatMessage],
         tools: Sequence[ToolSchema] = (),
         safety_identifier: str | None = None,
+        schema: JsonSchema | None = None,
     ) -> AsyncGenerator[str | ToolCall | Usage]: ...
 
 
@@ -78,6 +84,7 @@ class OpenAIAnswerModel:
         messages: Sequence[ChatMessage],
         tools: Sequence[ToolSchema] = (),
         safety_identifier: str | None = None,
+        schema: JsonSchema | None = None,
     ) -> AsyncGenerator[str | ToolCall | Usage]:
         """`safety_identifier` names the end user to OpenAI (a hash, never personal data), so
         any misuse is attributed to that user rather than to the whole organization."""
@@ -86,6 +93,9 @@ class OpenAIAnswerModel:
             options["reasoning_effort"] = self.reasoning_effort
         if tools:
             options |= {"tools": list(tools), "parallel_tool_calls": False}
+        if schema:
+            json_schema = {"name": "reply", "strict": True, "schema": schema}
+            options["response_format"] = {"type": "json_schema", "json_schema": json_schema}
         request: dict[str, Any] = {
             "model": self.model,
             "messages": list(messages),
@@ -103,6 +113,11 @@ class OpenAIAnswerModel:
             )
             async with response:  # closing it closes the connection to OpenAI
                 async for chunk in response:
+                    if chunk.choices and chunk.choices[0].finish_reason == "length":
+                        log.warning(
+                            "the reply was cut off at the token limit",
+                            extra={"fields": {"limit": self.max_output_tokens}},
+                        )
                     if chunk.choices:
                         delta = chunk.choices[0].delta
                         if delta.content:

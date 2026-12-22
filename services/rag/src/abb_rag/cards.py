@@ -68,6 +68,10 @@ class CardCatalog:
     def names(self, language: str) -> list[str]:
         return list(dict.fromkeys(card.name(language) for card in self.cards))
 
+    def all_names(self) -> set[str]:
+        """Every card's names in every language, in lower case."""
+        return {title for card in self.cards for title in card.known_as}
+
     def like(self, name: str) -> list[Card]:
         """The cards whose name in any language contains `name`, or is contained in it:
         "TamKart Gold" finds TamKart Gold Credit, "TamKart Platinum" finds two."""

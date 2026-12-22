@@ -55,7 +55,9 @@ class Source(SavedPassage):
 
 MAX_TURNS = 3
 MAX_TURN_ANSWER = 2000
-MAX_COMPARED = 4
+MAX_COMPARED = 5  # the bank has five credit cards
+# A question may grow past 2,000 characters when markers replace the card numbers in it.
+MAX_STORED_QUESTION = 4000
 
 CardIds = Annotated[list[str], Field(min_length=2, max_length=MAX_COMPARED)]
 
@@ -64,7 +66,7 @@ class PastTurn(Contract):
     """An earlier question of the conversation and the reply shown for it. `options` are
     the choices offered when the reply asked which product was meant."""
 
-    question: Annotated[str, Field(max_length=2000)]
+    question: Annotated[str, Field(max_length=MAX_STORED_QUESTION)]
     answer: Annotated[str, Field(max_length=MAX_TURN_ANSWER)]
     options: list[str] = Field(default_factory=list)
 
@@ -76,7 +78,7 @@ class AnswerRequest(Contract):
     to OpenAI, so misuse is attributed to them, not to the bank."""
 
     dataset_id: UUID
-    question: Question
+    question: Annotated[str, Field(min_length=1, max_length=MAX_STORED_QUESTION)]
     history: Annotated[list[PastTurn], Field(max_length=MAX_TURNS)] = Field(default_factory=list)
     compare: CardIds | None = None
     safety_identifier: Annotated[str, Field(max_length=64)] | None = None
@@ -244,6 +246,7 @@ EVENT_TYPES: dict[str, type[Contract]] = {
     "done": DoneEvent,
     "error": ErrorEvent,
 }
+_LINE_BREAKS = {code: f"\\u{code:04x}" for code in (0x85, 0x2028, 0x2029)}
 _EVENT_NAMES = {model: name for name, model in EVENT_TYPES.items()}
 
 
@@ -255,8 +258,11 @@ class AnswerEvent(Contract):
 
 
 def encode_event(event: Contract) -> bytes:
-    """One SSE frame. JSON has no raw newlines, so `data` fits on one line."""
-    return f"event: {_EVENT_NAMES[type(event)]}\ndata: {event.model_dump_json()}\n\n".encode()
+    """One SSE frame. JSON has no raw newlines, so `data` fits on one line. The other
+    characters that readers may take for a line break (httpx does) are escaped; scraped text
+    holds some, and one would cut the event short."""
+    data = event.model_dump_json().translate(_LINE_BREAKS)
+    return f"event: {_EVENT_NAMES[type(event)]}\ndata: {data}\n\n".encode()
 
 
 def decode_event(name: str, data: str) -> Contract:
