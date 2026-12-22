@@ -69,6 +69,7 @@ def test_prompt_shows_earlier_turns_without_their_citation_numbers() -> None:
     [
         ("Kredit kartında komissiya nə qədərdir?", "az"),
         ("SWIFT kodu nedir?", "az"),  # Azerbaijani without its letters, by its words
+        ("Ipoteka kreditinin maksimum muddeti ne qederdir?", "az"),
         ("What is the SWIFT code?", "en"),
         ("What is the fee?", "en"),
         ("Какая комиссия по карте?", "ru"),

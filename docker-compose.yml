@@ -56,7 +56,7 @@ services:
       interval: 3s
       timeout: 5s
       retries: 20
-      start_period: 5s
+      start_period: 120s # a migration may rewrite the keyword index of every snapshot
 
   # Waits for "Refresh from ABB", then crawls the site and hands the export to rag.
   refresh:

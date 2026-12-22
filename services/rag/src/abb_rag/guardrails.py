@@ -23,10 +23,11 @@ _AZERBAIJANI = set("əğıışçöüƏĞİŞÇÖÜ")
 # Common words of Azerbaijani typed without its letters, which no English question uses.
 _AZERBAIJANI_WORDS = frozenset(
     (
-        "nedir nece necedir hansi harada haradadir hardadir haqqinda ucun kimdir qeder varmi "
+        "nedir nece necedir hansi harada haradadir hardadir haqqinda ucun kimdir varmi "
         "bilerem edim olunur kredit kart karti kartin kartinda kartim faiz faizi komissiya "
         "filial filiali bankomat hesab hesabi odenis kodu kodunu nomresi unvani deyin edin "
-        "gosterin sadalayin olar lazimdir zehmet"
+        "gosterin sadalayin olar lazimdir zehmet ne qeder qederdir mumkundur muddeti kreditin "
+        "krediti kreditinin"
     ).split()
 )
 # Common English words that Azerbaijani typed without its letters never uses.

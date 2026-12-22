@@ -12,7 +12,7 @@ from abb_rag.retrieval import azerbaijani_url
     [
         ("ABB-nin SWIFT kodu nədir?", ["swift:*", "kodu:*"]),  # every question means ABB
         ("TamKart kartında komissiya?", ["tamkart:*", "kart:*", "komis:*"]),
-        ("İPOTEKA kreditinin faiz dərəcəsi", ["ipotek:*", "kredit:*", "faiz:*", "dərəc:*"]),
+        ("İPOTEKA kreditinin faiz dərəcəsi", ["ipotek:*", "kredit:*", "faiz:*", "derec:*"]),
         ("Перечислите все кредитные карты", ["кредитн:*", "карт:*"]),
         ("What are the fees for cards?", ["fees:*", "card:*"]),
         ("Bank kodu 805250", ["bank:*", "kodu:*", "805250"]),
@@ -24,9 +24,22 @@ def test_query_terms(question: str, terms: list[str]) -> None:
 
 
 def test_adjacent_terms_become_phrases() -> None:
-    assert query_phrases("ABB-nin baş ofisi harada yerləşir?") == ["baş:* <-> ofi:*"]
+    assert query_phrases("ABB-nin baş ofisi harada yerləşir?") == ["bas:* <-> ofi:*"]
     # Words split by a question word are not a phrase.
     assert query_phrases("kart nədir kredit") == []
+
+
+@pytest.mark.parametrize(
+    ("typed", "plain"),
+    [
+        ("Bankın VÖEN-i nədir?", "Bankin VOEN-i nedir?"),
+        ("İdarə Heyətinin sədri kimdir?", "Idare Heyetinin sedri kimdir?"),
+        ("Baş ofis harada yerləşir?", "Bas ofis harada yerlesir?"),
+        ("Müddəti nə qədərdir?", "Muddeti ne qederdir?"),
+    ],
+)
+def test_azerbaijani_typed_without_its_letters_gives_the_same_terms(typed: str, plain: str) -> None:
+    assert query_terms(typed) == query_terms(plain) != []
 
 
 def test_terms_are_unique_and_capped() -> None:

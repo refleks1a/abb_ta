@@ -6,6 +6,9 @@ the way PostgreSQL lowers it, common question words are dropped, common Azerbaij
 Russian and English endings are stripped, and what remains is matched as a prefix
 ("kartında" → `kart:*`, which matches "kart", "kartı", "kartlar").
 
+Many people type Azerbaijani without its own letters ("voen" for "VÖEN"), so both sides are
+compared without them: "ə" counts as "e", "ş" as "s", and so on (`fold`).
+
 Passages are indexed with their page title and headings at weight A and their text at
 weight B (see `LEXICAL_DOCUMENT`), so a word in a title counts more than one in the body.
 """
@@ -20,15 +23,16 @@ MAX_TERMS = 10
 # Letters and digits; hyphens and apostrophes split words, as PostgreSQL's parser does.
 _WORD = re.compile(r"[^\W_]+")
 _CYRILLIC = re.compile(r"[а-яё]")
+_PLAIN = str.maketrans("çəğıöşü", "cegiosu")
 
 # Common endings, longest first: case, possession, plural and the copula. Stripping
 # stops at 3 letters, and words of 4 letters or fewer are kept whole.
 _AZ_ENDINGS = sorted(
-    (
+    set(
         "larının lərinin larına lərinə ların lərin ları ləri lara lərə ndakı ndəki dakı dəki "
         "ndan ndən nda ndə dan dən lar lər nın nin nun nün dır dir dur dür sı si su sü "
-        "ın in un ün da də ya yə nı ni nu nü ı i u ü a ə"
-    ).split(),
+        "ın in un ün da də ya yə nı ni nu nü ı i u ü a ə".translate(_PLAIN).split()
+    ),
     key=len,
     reverse=True,
 )
@@ -45,7 +49,7 @@ _EN_ENDINGS = ("ing", "ed", "es", "s")
 # Question and function words that would match almost every passage.
 STOPWORDS = frozenset(
     (
-        # Azerbaijani, with and without its own letters
+        # Azerbaijani
         "nə ne nədir nedir necə nece neçə nəyə neye hansı hansi hara harada harda haqqında "
         "haqqinda üçün ucun ilə ile və ve bu o bir var varmı varmi mı mi mu mü olan olur "
         "olar edə ede edim etmək etmek edir bilərəm bilerem mən men mənim menim məni meni "
@@ -62,13 +66,20 @@ STOPWORDS = frozenset(
         "что как какой какая какие каков какова где когда почему ли и в во на с со по для "
         "о об от до у я мой моя мне меня вы ваш это есть можно сколько же бы не а или к из "
         "за при все всё весь перечислите расскажите скажите покажите назовите"
-    ).split()
+    )
+    .translate(_PLAIN)
+    .split()
 )
 
 
 def lower(text: str) -> str:
     """Lowercase as PostgreSQL does in this database: "İ" becomes "i", not "i" plus a dot."""
     return text.replace("İ", "i").lower()
+
+
+def fold(text: str) -> str:
+    """Lowercase, with Azerbaijani's own letters as people type them without: "vöen", "voen"."""
+    return lower(text).translate(_PLAIN)
 
 
 def _strip(word: str, endings: tuple[str, ...] | list[str], keep: int, passes: int) -> str:
@@ -101,7 +112,7 @@ def _operands(question: str) -> list[str | None]:
     """Each word of the question as a `to_tsquery` operand (`stem:*` for words, the exact
     token for numbers), or None where a question or function word stood."""
     operands: list[str | None] = []
-    for word in _WORD.findall(lower(question)):
+    for word in _WORD.findall(fold(question)):
         if word in STOPWORDS or (len(word) < 2 and not word.isdigit()):
             operands.append(None)
         elif word.isdigit():
@@ -131,20 +142,25 @@ def query_phrases(question: str) -> list[str]:
 
 # What a passage is about, indexed at weight A: its page title and headings, a table's
 # row labels ("SWIFT kodu: IBAZAZ2X" gives "SWIFT kodu") and an FAQ entry's question.
-# The passage text follows at weight B. Migration 0003 holds a frozen copy for snapshots
-# that existed before it.
-LEXICAL_SQL = r"""
-setweight(to_tsvector('simple', rag.pages.title || ' '
-    || array_to_string(rag.passages.heading_path, ' ')), 'A')
-|| setweight(to_tsvector('simple', CASE rag.passages.passage_type
+# The passage text follows at weight B, all without Azerbaijani's own letters, as in `fold`.
+# Migration 0005 holds a frozen copy for snapshots that existed before it.
+_PLAIN_SQL = "translate({}, 'ÇçƏəĞğIıİÖöŞşÜü', 'cceeggiiioossuu')"
+_ABOUT = _PLAIN_SQL.format(
+    "rag.pages.title || ' ' || array_to_string(rag.passages.heading_path, ' ')"
+)
+_LABELS = _PLAIN_SQL.format(r"""CASE rag.passages.passage_type
     WHEN 'table' THEN coalesce((
         SELECT string_agg(label[1], ' ')
         FROM regexp_matches(rag.passages.display_text, '^([^:\n]{1,80}):', 'gn') AS label
     ), '')
     WHEN 'faq' THEN split_part(rag.passages.display_text, E'\n', 1)
     ELSE ''
-    END), 'A')
-|| setweight(to_tsvector('simple', rag.passages.display_text), 'B')
+    END""")
+_TEXT = _PLAIN_SQL.format("rag.passages.display_text")
+LEXICAL_SQL = f"""
+setweight(to_tsvector('simple', {_ABOUT}), 'A')
+|| setweight(to_tsvector('simple', {_LABELS}), 'A')
+|| setweight(to_tsvector('simple', {_TEXT}), 'B')
 """
 
 

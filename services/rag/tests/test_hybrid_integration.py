@@ -169,14 +169,51 @@ async def _title_words(dataset_id: str, fragment: str) -> set[str]:
     return set(words or [])
 
 
+def test_words_typed_without_azerbaijani_letters_find_their_passage(
+    client: TestClient, dataset_id: str
+) -> None:
+    for question in ("Bankın VÖEN-i nədir?", "Bankin VOEN-i nedir?", "voen nedir"):
+        top = _search(client, dataset_id, question)["hits"][0]
+        assert "9900001881" in top["text"], question
+
+
+def test_the_index_migration_goes_back_and_forth(dataset_id: str) -> None:
+    """Both ways give what the code of that revision expects."""
+    assert DATABASE_URL
+    config = alembic_config(DATABASE_URL)
+
+    async def found(word: str) -> bool:
+        engine = create_async_engine(DATABASE_URL or "")
+        async with engine.connect() as connection:
+            query = text(
+                "SELECT count(*) FROM rag.passages WHERE dataset_id = :id"
+                " AND lexical @@ to_tsquery('simple', :word)"
+            )
+            count = await connection.scalar(query, {"id": dataset_id, "word": word})
+        await engine.dispose()
+        return bool(count)
+
+    def both() -> tuple[bool, bool]:
+        return asyncio.run(found("vöen")), asyncio.run(found("voen"))
+
+    assert both() == (False, True)
+    command.downgrade(config, "0004")
+    try:
+        assert both() == (True, False)
+    finally:
+        command.upgrade(config, "head")
+    assert both() == (False, True)
+
+
 def test_row_labels_and_faq_questions_are_indexed_like_headings(dataset_id: str) -> None:
-    # "VÖEN" labelling the bank's row outranks "VÖEN" mentioned in passing.
+    # "VÖEN" labelling the bank's row outranks "VÖEN" mentioned in passing. Words are
+    # indexed without Azerbaijani's own letters.
     details = asyncio.run(_title_words(dataset_id, "IBAZAZ2X"))
-    assert {"rekvizitlər", "detallar", "swift", "kodu", "baş", "ofis", "vöen"} <= details
+    assert {"rekvizitler", "detallar", "swift", "kodu", "bas", "ofis", "voen"} <= details
     assert not {"ibazaz2x", "nizami", "9900001881"} & details
     faq = asyncio.run(_title_words(dataset_id, "ABB mobile tətbiqi"))
-    assert {"kartı", "necə", "sifariş", "edim"} <= faq
-    assert not {"mobile", "tətbiqi"} & faq
+    assert {"karti", "nece", "sifaris", "edim"} <= faq
+    assert not {"mobile", "tetbiqi"} & faq
 
 
 def test_an_english_hit_brings_its_azerbaijani_version(client: TestClient, dataset_id: str) -> None:
