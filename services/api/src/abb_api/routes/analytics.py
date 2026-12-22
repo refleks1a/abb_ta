@@ -6,7 +6,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import ColumnElement, and_, or_, select, text, tuple_
+from sqlalchemy import ColumnElement, and_, func, not_, or_, select, text, tuple_
 
 from abb_api.db import SessionDep
 from abb_api.models import Message
@@ -32,10 +32,10 @@ _COUNTS = """
     count(*) FILTER (
         WHERE status = 'completed' AND answer_found IS FALSE
         AND guardrail IS DISTINCT FROM 'moderation'
-        AND reply_type IS DISTINCT FROM 'clarification'
+        AND (reply_type IS NULL OR reply_type NOT IN ('clarification', 'location_request'))
     ) AS not_found,
     count(*) FILTER (
-        WHERE status = 'completed' AND reply_type = 'clarification'
+        WHERE status = 'completed' AND reply_type IN ('clarification', 'location_request')
     ) AS clarified,
     count(*) FILTER (WHERE status = 'completed' AND guardrail = 'moderation') AS declined,
     percentile_cont(0.5) WITHIN GROUP (
@@ -111,14 +111,15 @@ def _counts(row: Any) -> dict[str, Any]:
 
 
 _DECLINED = Message.guardrail == Guardrail.MODERATION
-_CLARIFIED = Message.reply_type == ReplyType.CLARIFICATION
+ASKED_BACK = (ReplyType.CLARIFICATION, ReplyType.LOCATION_REQUEST)
+_CLARIFIED = func.coalesce(Message.reply_type, "").in_(ASKED_BACK)
 OUTCOMES: dict[Outcome, ColumnElement[bool]] = {
     Outcome.ANSWERED: and_(Message.status == "completed", Message.answer_found.is_(True)),
     Outcome.NOT_FOUND: and_(
         Message.status == "completed",
         Message.answer_found.is_(False),
         Message.guardrail.is_distinct_from(Guardrail.MODERATION),
-        Message.reply_type.is_distinct_from(ReplyType.CLARIFICATION),
+        not_(_CLARIFIED),
     ),
     Outcome.CLARIFIED: and_(Message.status == "completed", _CLARIFIED),
     Outcome.DECLINED: and_(Message.status == "completed", _DECLINED),
@@ -138,7 +139,7 @@ def outcome_of(message: Message) -> Outcome:
         return Outcome.FAILED
     if message.guardrail == Guardrail.MODERATION:
         return Outcome.DECLINED
-    if message.reply_type == ReplyType.CLARIFICATION:
+    if message.reply_type in ASKED_BACK:
         return Outcome.CLARIFIED
     return Outcome.ANSWERED if message.answer_found else Outcome.NOT_FOUND
 

@@ -15,6 +15,7 @@ from rag_test_support import (
     cards_payload,
     delete_test_snapshots,
     export_payload,
+    places_payload,
     upload,
     wait_ready,
 )
@@ -136,6 +137,14 @@ def dataset_id(client: TestClient) -> str:
 @pytest.fixture(scope="module")
 def cards_id(client: TestClient) -> str:
     _, created = upload(client, cards_payload(uuid4().hex))
+    ready = wait_ready(client, created["dataset_id"])
+    assert ready["status"] == "ready", ready
+    return str(ready["dataset_id"])
+
+
+@pytest.fixture(scope="module")
+def places_id(client: TestClient) -> str:
+    _, created = upload(client, places_payload(uuid4().hex))
     ready = wait_ready(client, created["dataset_id"])
     assert ready["status"] == "ready", ready
     return str(ready["dataset_id"])
@@ -559,3 +568,130 @@ def test_two_versions_of_the_card_named_are_still_ambiguous() -> None:
     assert not named("How much is TamKart?", "Tam Visa", "TamKart Gold")
     assert named("TamKart Maxın faizi?", "TamKart Classic", "TamKart Max")
     assert named("How much are TamKart Gold and Platinum?", "TamKart Gold Credit", *versions)
+
+
+def _find(**arguments: Any) -> ToolCall:
+    defaults: dict[str, Any] = {"kind": "atm", "features": [], "area": None, "near_me": False}
+    return tool("find_service_points", **{**defaults, **arguments})
+
+
+def test_places_in_a_named_area_are_listed_from_the_banks_own_data(
+    client: TestClient, places_id: str, model: ScriptedModel
+) -> None:
+    calls = len(model.calls)
+    model.rounds = [[_find(area="Xırdalan", features=["cash_in"])]]
+    events = _events(client, places_id, "Where is a cash-in ATM in Khirdalan?")
+    assert [name for name, _ in events][-4:] == ["status", "sources", "places", "done"]
+    assert "find_service_points" in model.offered[-1]
+    assert len(model.calls) == calls + 1  # the reply is written in code
+
+    found = events[-2][1]
+    assert found["title"] == "Xırdalan: nearest ABB ATMs (cash-in)"
+    assert (found["near_user"], found["note"]) == (False, None)
+    first, second = found["places"]
+    assert first["address"] == "1 H.Aliyev ave., Khirdalan"  # the English copy
+    assert first["features"] == ["cash-in"]  # which only the Azerbaijani copy states
+    assert second["address"].startswith("Bakı, Yasamal")
+    assert first["distance_m"] < 1000 < second["distance_m"]
+
+    done = events[-1][1]
+    assert (done["reply_type"], done["answer_found"]) == ("places", True)
+    assert done["cited_passage_ids"] == [first["passage_id"], second["passage_id"]]
+    saved = client.get(f"/v1/passages/{first['passage_id']}").json()
+    assert "Khirdalan" in saved["text"]
+
+
+def test_an_area_without_such_a_place_says_so(
+    client: TestClient, places_id: str, model: ScriptedModel
+) -> None:
+    model.rounds = [[_find(area="Xırdalan", features=["24_7"])]]
+    found = _events(client, places_id, "Which ATM in Xırdalan is open around the clock?")[-2][1]
+    assert found["note"] == "The bank's list has none in this area itself; these are the closest."
+    # And a feature that no branch has in the data is named, not silently dropped.
+    model.rounds = [[_find(kind="branch", area="Yasamal", features=["safe_box"])]]
+    found = _events(client, places_id, "Which branch in Yasamal has safe boxes?")[-2][1]
+    assert "does not say which of them offer this: safe boxes" in found["note"]
+    assert found["title"] == "Yasamal: nearest ABB branches"
+    assert len(found["places"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("area", "text"),
+    [(None, "Where should I look?"), ("Atlantis", "I couldn't find that place")],
+)
+def test_without_a_known_place_it_asks_where_to_look(
+    client: TestClient, places_id: str, model: ScriptedModel, area: str | None, text: str
+) -> None:
+    model.rounds = [[_find(area=area, near_me=area is None)]]
+    events = _events(client, places_id, "Where is the nearest ATM?")
+    assert events[-2][1]["text"].startswith(text)
+    done = events[-1][1]
+    assert (done["reply_type"], done["guardrail"]) == ("location_request", None)
+
+
+def test_a_shared_location_is_used_but_never_told_to_the_model_or_the_log(
+    client: TestClient,
+    places_id: str,
+    model: ScriptedModel,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    model.rounds = [[_find(near_me=True)]]
+    location = {"latitude": 40.38123, "longitude": 49.80321}
+    with caplog.at_level("DEBUG"):
+        events = _events(client, places_id, "Where is the nearest ATM?", location=location)
+    found = events[-2][1]
+    assert found["near_user"] is True
+    assert found["title"] == "ABB ATMs nearest to you"
+    assert found["places"][0]["address"] == "Bakı, Yasamal r., 9"
+    assert found["places"][0]["distance_m"] == pytest.approx(300, abs=60)
+    seen = json.dumps(model.calls[-1]) + "".join(str(vars(record)) for record in caplog.records)
+    assert "The user has shared their location" in seen
+    assert "40.38123" not in seen
+    assert "49.80321" not in seen
+    assert events[-1][1]["steps"][0]["detail"] == "atm, near me"
+
+
+@pytest.mark.parametrize("location", [{"latitude": 91, "longitude": 0}, {"latitude": 40}, "here"])
+def test_an_impossible_location_is_refused(
+    client: TestClient, places_id: str, location: Any
+) -> None:
+    body = {"dataset_id": places_id, "question": "ATM?", "location": location}
+    assert client.post("/v1/answer", json=body).status_code == 422
+
+
+def test_the_location_tool_needs_a_list_of_places(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    model.pieces = ["30 AZN [1]."]
+    _events(client, cards_id, "Where is an ATM?")
+    assert "find_service_points" not in model.offered[-1]
+
+
+@pytest.mark.parametrize(
+    ("question", "reply_type"),
+    [
+        ("What does a safe box cost there?", "answer"),
+        ("Seyfin qiyməti nə qədərdir?", "answer"),
+        ("Сколько стоит ячейка?", "answer"),
+        ("Where is the nearest ATM without a commission?", "places"),
+    ],
+)
+def test_a_price_is_not_looked_up_on_the_map(
+    client: TestClient, places_id: str, model: ScriptedModel, question: str, reply_type: str
+) -> None:
+    model.rounds = [[_find(area="Yasamal")], ["30 AZN [1]."]]
+    done = _events(client, places_id, question)[-1][1]
+    model.rounds = []
+    assert done["reply_type"] == reply_type
+
+
+@pytest.mark.parametrize(
+    ("question", "languages"), [("Müqayisə et", "az en"), ("Compare", "az en")]
+)
+def test_a_comparison_reads_two_language_versions(
+    client: TestClient, cards_id: str, model: ScriptedModel, question: str, languages: str
+) -> None:
+    model.pieces = ['{"rows": []}']
+    events = _events(client, cards_id, question, compare=[GOLD, PLATINUM])
+    [sources] = [data["sources"] for name, data in events if name == "sources"]
+    assert sorted({source["language"] for source in sources}) == languages.split()

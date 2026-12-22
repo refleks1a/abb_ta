@@ -106,6 +106,8 @@ CATALOG = CardCatalog(
         ("TamKart Gold?", None, None),  # nothing to go by: the model decides
         ("limit nedi", None, None),
         ("cashback?", "TamKart Max kartının güzəşt müddəti nə qədərdir?", "az"),
+        ("Xırdalan", "Where is the nearest ATM?", "en"),  # an answer to "where?"
+        ("Yasamalda bəs?", "Where is the nearest ATM?", "az"),
         ("What about cashback?", "TamKart Max kartının güzəşt müddəti nə qədərdir?", "en"),
     ],
 )

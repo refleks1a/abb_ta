@@ -70,7 +70,8 @@ async def ask(
     """Ask a question. Card numbers and IBANs are removed from it first; it is then stored
     at once, the answer streams back, and its outcome (completed, interrupted or failed) is
     stored when the stream ends. The last turns of the conversation go with the question, so
-    a follow-up is understood; `compare` compares the picked cards directly."""
+    a follow-up is understood; `compare` compares the picked cards directly. A shared
+    `location` is passed on for this one answer and never stored or logged."""
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such conversation.")
@@ -100,6 +101,7 @@ async def ask(
                 question=question,
                 history=history,
                 compare=body.compare,
+                location=body.location,
                 safety_identifier=safety_identifier(conversation.id),
             ),
             trace_id,

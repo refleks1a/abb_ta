@@ -17,6 +17,9 @@ export type RecentQuestion = components['schemas']['RecentQuestion']
 export type ComparedCard = components['schemas']['ComparedCard']
 export type ComparisonRow = components['schemas']['RowEvent']
 export type CardSummary = components['schemas']['CardSummary']
+export type Place = components['schemas']['Place']
+export type PlacesEvent = components['schemas']['PlacesEvent']
+export type Location = components['schemas']['Location']
 export type CardList = components['schemas']['CardList']
 export type RecentQuestions = components['schemas']['RecentQuestions']
 
@@ -28,6 +31,7 @@ export type AnswerEvents = {
   delta: components['schemas']['DeltaEvent']
   comparison: components['schemas']['ComparisonEvent']
   row: components['schemas']['RowEvent']
+  places: components['schemas']['PlacesEvent']
   done: components['schemas']['DoneEvent']
   error: components['schemas']['ErrorEvent']
 }
@@ -109,19 +113,20 @@ export const createConversation = (datasetId: string) =>
  * Ask a question and read the answer as server-sent events, calling a handler per event.
  * Resolves when the stream ends; aborting `signal` stops it (the server records the answer
  * as interrupted). A refusal before streaming throws `ApiError` with the server's reason.
- * `compare` holds the IDs of cards to compare directly.
+ * `compare` holds the IDs of cards to compare directly; `location` is the user's position,
+ * when they shared it for this question.
  */
 export async function askQuestion(
   conversationId: string,
   question: string,
   handlers: AnswerHandlers,
   signal: AbortSignal,
-  compare?: string[],
+  extra: { compare?: string[]; location?: Location } = {},
 ): Promise<void> {
   const path = `/api/conversations/${conversationId}/messages`
   const response = await fetch(path, {
     method: 'POST',
-    body: JSON.stringify({ question, compare: compare ?? null }),
+    body: JSON.stringify({ question, ...extra }),
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     signal,
   })

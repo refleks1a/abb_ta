@@ -163,7 +163,8 @@ export interface paths {
          * @description Ask a question. Card numbers and IBANs are removed from it first; it is then stored
          *     at once, the answer streams back, and its outcome (completed, interrupted or failed) is
          *     stored when the stream ends. The last turns of the conversation go with the question, so
-         *     a follow-up is understood; `compare` compares the picked cards directly.
+         *     a follow-up is understood; `compare` compares the picked cards directly. A shared
+         *     `location` is passed on for this one answer and never stored or logged.
          */
         post: operations["ask_api_conversations__conversation_id__messages_post"];
         delete?: never;
@@ -248,15 +249,15 @@ export interface components {
              * Event
              * @enum {string}
              */
-            event: "message" | "status" | "sources" | "delta" | "comparison" | "row" | "done" | "error";
+            event: "message" | "status" | "sources" | "delta" | "comparison" | "row" | "places" | "done" | "error";
             /** Data */
-            data: components["schemas"]["MessageEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["SourcesEvent"] | components["schemas"]["DeltaEvent"] | components["schemas"]["ComparisonEvent"] | components["schemas"]["RowEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+            data: components["schemas"]["MessageEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["SourcesEvent"] | components["schemas"]["DeltaEvent"] | components["schemas"]["ComparisonEvent"] | components["schemas"]["RowEvent"] | components["schemas"]["PlacesEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
         };
         /**
          * AnswerStage
          * @enum {string}
          */
-        AnswerStage: "searching" | "listing" | "comparing" | "writing";
+        AnswerStage: "searching" | "listing" | "comparing" | "locating" | "writing";
         /** AnswerTimings */
         AnswerTimings: {
             /** Retrieval Ms */
@@ -277,13 +278,14 @@ export interface components {
         /**
          * AskRequest
          * @description Browser → API: a question in a conversation. `compare` holds the IDs of the cards
-         *     chosen in the card pickers.
+         *     chosen in the card pickers; `location` is sent when the user shares it.
          */
         AskRequest: {
             /** Question */
             question: string;
             /** Compare */
             compare?: string[] | null;
+            location?: components["schemas"]["Location"] | null;
         };
         /** CardList */
         CardList: {
@@ -462,7 +464,7 @@ export interface components {
          * InteractionCounts
          * @description Questions by outcome. `completed` includes `not_found` (completed answers that cited
          *     no source), `declined` (questions refused by the moderation check) and `clarified`
-         *     (replies that asked which product was meant); `in_progress` counts answers still
+         *     (replies that asked back: which product, or where); `in_progress` counts answers still
          *     streaming.
          */
         InteractionCounts: {
@@ -502,6 +504,17 @@ export interface components {
             /** Buckets */
             buckets: components["schemas"]["InteractionBucket"][];
             totals: components["schemas"]["InteractionCounts"];
+        };
+        /**
+         * Location
+         * @description Where the user is, when they chose to share it. It is used for one question and never
+         *     stored, logged or sent to OpenAI.
+         */
+        Location: {
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
         };
         /**
          * MessageEvent
@@ -548,6 +561,51 @@ export interface components {
          * @enum {string}
          */
         PassageType: "prose" | "faq" | "table" | "service_point";
+        /**
+         * Place
+         * @description One spot with a branch, ATM or terminal, as the bank lists it. `count` is how many of
+         *     them stand there; `passage_id` is the saved entry.
+         */
+        Place: {
+            /**
+             * Passage Id
+             * Format: uuid
+             */
+            passage_id: string;
+            /** Name */
+            name: string;
+            /** Address */
+            address: string | null;
+            /** Distance M */
+            distance_m: number;
+            /** Count */
+            count: number;
+            /** Features */
+            features: string[];
+            /** Opening Hours */
+            opening_hours: string[];
+            /** Phones */
+            phones: string[];
+            /** Latitude */
+            latitude: number;
+            /** Longitude */
+            longitude: number;
+        };
+        /**
+         * PlacesEvent
+         * @description Places by distance from a named area's middle, or from the user (`near_user`). The
+         *     second list would give the user's position away, so it is shown and never stored.
+         */
+        PlacesEvent: {
+            /** Title */
+            title: string;
+            /** Note */
+            note: string | null;
+            /** Near User */
+            near_user: boolean;
+            /** Places */
+            places: components["schemas"]["Place"][];
+        };
         /**
          * ReadinessReport
          * @description Returned by `/readyz`. `ready` is true only when every check passed.
@@ -615,10 +673,12 @@ export interface components {
         /**
          * ReplyType
          * @description `clarification`: the reply asks which product was meant, and offers `options`.
-         *     `comparison`: the reply is a table, sent as `comparison` and `row` events.
+         *     `comparison`: the reply is a table, sent as `comparison` and `row` events. `places`: a
+         *     list of branches, ATMs or terminals, sent as one `places` event. `location_request`: the
+         *     reply asks for an area or the user's position.
          * @enum {string}
          */
-        ReplyType: "answer" | "clarification" | "comparison";
+        ReplyType: "answer" | "clarification" | "comparison" | "places" | "location_request";
         /**
          * RowEvent
          * @description One attribute of a comparison, with one cell per card.

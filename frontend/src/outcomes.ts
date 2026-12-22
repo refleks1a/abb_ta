@@ -11,6 +11,6 @@ export const OUTCOMES: Record<Outcome, { label: string; color: string | null }> 
   stopped: { label: 'Stopped by the user', color: 'var(--series-3)' },
   failed: { label: 'Failed', color: 'var(--series-4)' },
   declined: { label: 'Declined by the content check', color: 'var(--series-5)' },
-  clarified: { label: 'Asked which product', color: 'var(--series-6)' },
+  clarified: { label: 'Asked back for a detail', color: 'var(--series-6)' },
   in_progress: { label: 'In progress', color: null },
 }

@@ -37,6 +37,7 @@ from abb_contracts.chat import (
     Guardrail,
     MessageEvent,
     PastTurn,
+    PlacesEvent,
     RowEvent,
     StatusEvent,
     encode_event,
@@ -91,6 +92,18 @@ def comparison_text(comparison: Comparison) -> str:
     )
 
 
+def places_text(event: PlacesEvent) -> str:
+    """A list of places as plain text, for the history and the table of recent questions.
+    What is near the user is left out: the five closest ATMs would tell where they were."""
+    lines = [event.title, *([event.note] if event.note else [])]
+    if event.near_user:
+        return "\n".join(lines)
+    for number, place in enumerate(event.places, 1):
+        details = [f"{place.distance_m / 1000:.1f} km", *place.features, *place.opening_hours]
+        lines.append(f"{number}. {place.address or place.name} ({'; '.join(details)})")
+    return "\n".join(lines)
+
+
 class AnswerRecorder:
     def __init__(
         self,
@@ -109,6 +122,7 @@ class AnswerRecorder:
         self.parts: list[str] = []
         self.columns: ComparisonEvent | None = None
         self.rows: list[RowEvent] = []
+        self.places: PlacesEvent | None = None
         self.done: DoneEvent | None = None
         self.error: str | None = None
         self.first_event_at: datetime | None = None
@@ -135,6 +149,9 @@ class AnswerRecorder:
         elif isinstance(event, RowEvent):
             self.first_token_at = self.first_token_at or now
             self.rows.append(event)
+        elif isinstance(event, PlacesEvent):
+            self.first_token_at = self.first_token_at or now
+            self.places = event
         elif isinstance(event, DoneEvent):
             self.done = event
         elif isinstance(event, ErrorEvent):
@@ -156,6 +173,9 @@ class AnswerRecorder:
         self._recorded = True
         done, comparison = self.done, self.comparison
         text = comparison_text(comparison) if comparison else "".join(self.parts)
+        if self.places:
+            text = places_text(self.places)
+        near_user = self.places is not None and self.places.near_user
         timings: dict[str, Any] = {"total_ms": round((time.perf_counter() - self._started) * 1000)}
         if self.first_token_at:
             timings["first_text_ms"] = round(
@@ -187,7 +207,7 @@ class AnswerRecorder:
                 "reply_type": done.reply_type,
                 "options": done.options,
                 "resolved_query": done.resolved_query,
-                "cited_passage_ids": done.cited_passage_ids,
+                "cited_passage_ids": [] if near_user else done.cited_passage_ids,
                 "answer_found": done.answer_found,
                 "model": done.model,
                 "input_tokens": done.usage.input_tokens if done.usage else None,

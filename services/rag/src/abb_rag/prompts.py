@@ -5,6 +5,7 @@ from collections.abc import Sequence
 
 from abb_contracts.chat import MAX_COMPARED, PastTurn, Source
 from abb_rag.answer_model import ToolSchema
+from abb_rag.places import Feature
 
 PROMPT_VERSION = "3"
 MAX_TOOL_CALLS = 2
@@ -47,6 +48,11 @@ not search first. Example: after a turn about TamKart Gold and TamKart Platinum,
 its cashback?" -> ask_which_product(options: ["TamKart Gold", "TamKart Platinum"]).
 - A question that chooses between them ("which is cheaper?", "which has the lower rate?") is \
 about all of them: do not ask, compare them.
+- Where a branch, ATM or payment terminal is, which is nearest, or which has cash-in, safe \
+boxes or weekend hours: always call `find_service_points`, also when the sources hold some of \
+them, as they never hold all. A follow-up such as "and in Yasamal?" or "which are open on \
+Saturday?" keeps the rest of the earlier request. If no place is named, call it with `area` \
+null. What something there costs, its limits or its rules are not location questions.
 - If the conversation is about one product, a question that names none is about that one. \
 Check that the sources are about it. If they are not, call `search` with a full query that \
 names the product.
@@ -105,14 +111,22 @@ def _tool(name: str, description: str, properties: dict[str, object]) -> ToolSch
     }
 
 
-def tool_schemas(card_names: Sequence[str], may_ask: bool = True) -> list[ToolSchema]:
-    """The answer model's tools. The card tools exist only when the snapshot has cards.
+def tool_schemas(
+    card_names: Sequence[str], may_ask: bool = True, has_points: bool = False
+) -> list[ToolSchema]:
+    """The answer model's tools. The card tools exist only when the snapshot has cards, and
+    the location tool only when it lists branches and ATMs.
     Without `may_ask` it cannot ask which product is meant."""
     tools = [
         _tool(
             "search",
             "Search the uploaded ABB pages with a better, self-contained query, in plain "
-            "words without operators.",
+            "words without operators."
+            + (
+                " Not for branches, ATMs or what they offer: that is `find_service_points`."
+                if has_points
+                else ""
+            ),
             {"query": {"type": "string"}},
         ),
     ]
@@ -124,6 +138,33 @@ def tool_schemas(card_names: Sequence[str], may_ask: bool = True) -> list[ToolSc
                 "conversation, the question or the sources. For a card, use its exact name "
                 "as `compare_cards` lists it, without additions.",
                 {"options": {"type": "array", "items": {"type": "string"}}},
+            )
+        )
+    if has_points:
+        tools.append(
+            _tool(
+                "find_service_points",
+                "Find ABB branches, ATMs or payment terminals near a place, or near the user. "
+                "It answers the user with addresses, distances and hours.",
+                {
+                    "kind": {"type": "string", "enum": ["atm", "branch", "payment_terminal"]},
+                    "features": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": [feature.value for feature in Feature]},
+                    },
+                    "area": {
+                        "type": ["string", "null"],
+                        "description": "The district, town, settlement, metro station, street or "
+                        "landmark the user names, in Azerbaijani and without case endings: "
+                        '"Xırdalanda" is "Xırdalan", "28 May metrosunun yanında" is '
+                        '"28 May metrosu". A whole town counts, such as "Bakı". Null when none '
+                        "is named.",
+                    },
+                    "near_me": {
+                        "type": "boolean",
+                        "description": "Whether the user asks for what is near them.",
+                    },
+                },
             )
         )
     if card_names:
@@ -188,12 +229,15 @@ def build_prompt(
     sources: Sequence[Source],
     history: Sequence[PastTurn] = (),
     language: str | None = None,
+    location_shared: bool = False,
 ) -> str:
     """The user message: earlier turns, numbered sources, then the question, and the
     language to reply in. A picked product is put back into the question it settles."""
     earlier = f"Conversation so far:\n{history_text(history)}\n\n" if history else ""
     if picked_option(question, history):
         question = f"{history[-1].question}\n(The user means: {question})"
+    if location_shared:  # only that it was: the position itself never leaves this service
+        question += "\n(The user has shared their location: use `near_me`.)"
     asked = f"Question: {question}\n{answer_in(language)}"
     return f"{earlier}Sources:\n\n{sources_text(sources)}\n\n{asked}"
 

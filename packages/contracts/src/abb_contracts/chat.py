@@ -12,6 +12,8 @@ attribute instead of text:
 
     … → status(comparing) → sources → comparison → row… → done | error
 
+A location question sends one `places` event instead of text.
+
 Each event is one SSE frame: `event: <name>` and `data: <JSON of the model below>`.
 """
 
@@ -62,6 +64,14 @@ MAX_STORED_QUESTION = 4000
 CardIds = Annotated[list[str], Field(min_length=2, max_length=MAX_COMPARED)]
 
 
+class Location(Contract):
+    """Where the user is, when they chose to share it. It is used for one question and never
+    stored, logged or sent to OpenAI."""
+
+    latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+    longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+
+
 class PastTurn(Contract):
     """An earlier question of the conversation and the reply shown for it. `options` are
     the choices offered when the reply asked which product was meant."""
@@ -81,6 +91,7 @@ class AnswerRequest(Contract):
     question: Annotated[str, Field(min_length=1, max_length=MAX_STORED_QUESTION)]
     history: Annotated[list[PastTurn], Field(max_length=MAX_TURNS)] = Field(default_factory=list)
     compare: CardIds | None = None
+    location: Location | None = None
     safety_identifier: Annotated[str, Field(max_length=64)] | None = None
 
 
@@ -88,16 +99,21 @@ class AnswerStage(StrEnum):
     SEARCHING = "searching"
     LISTING = "listing"
     COMPARING = "comparing"
+    LOCATING = "locating"
     WRITING = "writing"
 
 
 class ReplyType(StrEnum):
     """`clarification`: the reply asks which product was meant, and offers `options`.
-    `comparison`: the reply is a table, sent as `comparison` and `row` events."""
+    `comparison`: the reply is a table, sent as `comparison` and `row` events. `places`: a
+    list of branches, ATMs or terminals, sent as one `places` event. `location_request`: the
+    reply asks for an area or the user's position."""
 
     ANSWER = "answer"
     CLARIFICATION = "clarification"
     COMPARISON = "comparison"
+    PLACES = "places"
+    LOCATION_REQUEST = "location_request"
 
 
 class Redaction(StrEnum):
@@ -175,6 +191,32 @@ class Comparison(ComparisonEvent):
     rows: list[RowEvent]
 
 
+class Place(Contract):
+    """One spot with a branch, ATM or terminal, as the bank lists it. `count` is how many of
+    them stand there; `passage_id` is the saved entry."""
+
+    passage_id: UUID
+    name: str
+    address: str | None
+    distance_m: int
+    count: int
+    features: list[str]
+    opening_hours: list[str]
+    phones: list[str]
+    latitude: float
+    longitude: float
+
+
+class PlacesEvent(Contract):
+    """Places by distance from a named area's middle, or from the user (`near_user`). The
+    second list would give the user's position away, so it is shown and never stored."""
+
+    title: str
+    note: str | None
+    near_user: bool
+    places: list[Place]
+
+
 class TokenUsage(Contract):
     input_tokens: int
     output_tokens: int
@@ -231,10 +273,13 @@ AnswerEventData = (
     | DeltaEvent
     | ComparisonEvent
     | RowEvent
+    | PlacesEvent
     | DoneEvent
     | ErrorEvent
 )
-EventName = Literal["message", "status", "sources", "delta", "comparison", "row", "done", "error"]
+EventName = Literal[
+    "message", "status", "sources", "delta", "comparison", "row", "places", "done", "error"
+]
 
 EVENT_TYPES: dict[str, type[Contract]] = {
     "message": MessageEvent,
@@ -243,6 +288,7 @@ EVENT_TYPES: dict[str, type[Contract]] = {
     "delta": DeltaEvent,
     "comparison": ComparisonEvent,
     "row": RowEvent,
+    "places": PlacesEvent,
     "done": DoneEvent,
     "error": ErrorEvent,
 }
@@ -284,7 +330,8 @@ class ConversationSummary(Contract):
 
 class AskRequest(Contract):
     """Browser → API: a question in a conversation. `compare` holds the IDs of the cards
-    chosen in the card pickers."""
+    chosen in the card pickers; `location` is sent when the user shares it."""
 
     question: Question
     compare: CardIds | None = None
+    location: Location | None = None

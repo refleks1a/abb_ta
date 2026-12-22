@@ -4,7 +4,7 @@ The question is screened by the moderation check while it is searched; a flagged
 is declined before the answer model sees it. The model then gets the last turns of the
 conversation and the top passages, numbered [1]…[n]. If those answer the question it
 answers at once. If not, it may use up to two tools: search again with its own query, list
-the bank's cards, compare cards, or ask which product is meant.
+the bank's cards, compare cards, find branches and ATMs, or ask which product is meant.
 
 Whatever it does, the reply is checked before it counts:
 
@@ -13,7 +13,8 @@ Whatever it does, the reply is checked before it counts:
   in the uploaded data", and a fixed sentence replaces its text;
 - a comparison is checked cell by cell (see `comparison`);
 - a "which product?" question is a fixed sentence, and offers only products named in the
-  conversation, the question, the sources or the card list.
+  conversation, the question, the sources or the card list;
+- a list of branches or ATMs is written in code from the bank's own list (see `places`).
 """
 
 import asyncio
@@ -37,6 +38,8 @@ from abb_contracts.chat import (
     DoneEvent,
     ErrorEvent,
     Guardrail,
+    Place,
+    PlacesEvent,
     ReplyType,
     Source,
     SourcesEvent,
@@ -45,6 +48,7 @@ from abb_contracts.chat import (
     ToolStep,
 )
 from abb_contracts.snapshots import CardType
+from abb_rag import place_replies
 from abb_rag.answer_model import AnswerModel, ChatMessage, GenerationError, ToolCall, Usage
 from abb_rag.cards import MAIN_LANGUAGE, Card, CardCatalog, key_passages
 from abb_rag.comparison import (
@@ -67,6 +71,16 @@ from abb_rag.guardrails import (
     language_of,
     shown_language,
 )
+from abb_rag.place_replies import ASK_WHERE, FEATURE_NAMES, UNKNOWN_PLACE
+from abb_rag.places import (
+    Feature,
+    Position,
+    find_area,
+    nearest_points,
+    offers,
+    point_entries,
+    snapshot_points,
+)
 from abb_rag.prompts import (
     ANSWER_PROMPT,
     COMPARISON_PROMPT,
@@ -86,6 +100,8 @@ log = logging.getLogger(__name__)
 
 MAX_QUERY = 2000
 MAX_OPTIONS = 5
+MAX_PLACES = 5
+MAX_AREA = 100
 _TRAILING_NOTE = re.compile(r"\s*\([^()]*\)$")  # "TamKart Platinum (credit card)"
 # Words of card names that do not tell one card from another in a question.
 _GENERIC_WORDS = set(
@@ -96,6 +112,14 @@ _COMPARATIVE = re.compile(
     r"|\bwhich\b.*\b(more|less|better|best|(?:low|high|cheap|long|short|bigg|larg|small)e(?:r|st))\b"
     r"|\b(как|котор)\w+\b.*\b(ниже|выше|дешевле|дороже|лучше|больше|меньше|выгоднее|дольше)\b"
 )
+_PRICE = re.compile(
+    r"\b(cost|price|fee|how much|commission|tariff|limit)"
+    r"|\b(qiymət|qiymet|neçəyə|neceye|haqqı|komissiya|tarif)"
+    r"|\b(сколько стоит|стоимость|стоит|цена|комисси|тариф|лимит)"
+)
+_WHERE = re.compile(
+    r"\b(where|near|nearest|closest|address|hara|yaxın|yaxin|ünvan|unvan|где|ближайш|рядом|адрес)"
+)
 _AZ_ENDINGS = re.compile(r"(?:n?[ıiuü]n?|n?d[aə]n?|y?l[aə]|l[aə]r|d[ıiuü]r|y?[aə]|s[ıiuü])*")
 # What the model is told when it calls a tool with arguments that cannot be used.
 REFUSALS = {
@@ -105,6 +129,8 @@ REFUSALS = {
     "then compare them all with `compare_cards`. To compare that one with the product under "
     "discussion, call `compare_cards`; otherwise answer now, for "
     "each product and version it names.",
+    "find_service_points": "This question is about a price or a limit, not about where something "
+    "is. Answer it from the sources, or call `search`.",
     "compare_cards": f"A comparison takes two to {MAX_COMPARED} different cards from the list. "
     "For more, call `list_cards`; for something else, answer from the sources.",
 }
@@ -128,17 +154,24 @@ def reply_language(request: AnswerRequest, cards: CardCatalog) -> Language | Non
     show its own ("TamKart Gold", "cashback?") continues in that of the ones before it."""
     questions = [turn.question for turn in request.history]
     if not picked_option(request.question, request.history):
-        questions.append(request.question)
+        # Only names ("Xırdalan"), whose letters say nothing about the language, come last.
+        words = cards.without_names(request.question).split()
+        only_names = bool(questions) and not any(word[0].islower() for word in words)
+        questions.insert(0 if only_names else len(questions), request.question)
     shown = (shown_language(cards.without_names(text)) for text in reversed(questions))
     return next((language for language in shown if language), None)
 
 
 async def answer_events(
-    service: AnswerService, request: AnswerRequest, cards: CardCatalog, trace_id: str
+    service: AnswerService,
+    request: AnswerRequest,
+    cards: CardCatalog,
+    trace_id: str,
+    has_points: bool = False,
 ) -> AsyncGenerator[Contract]:
     """The event stream for one answer. Never raises for expected failures: it ends with an
     `error` event instead. Closing it early (the client left) stops the model's stream."""
-    async with aclosing(_Answer(service, request, cards, trace_id).events()) as events:
+    async with aclosing(_Answer(service, request, cards, trace_id, has_points).events()) as events:
         async for event in events:
             yield event
 
@@ -147,9 +180,15 @@ class _Answer:
     """One question on its way to a reply."""
 
     def __init__(
-        self, service: AnswerService, request: AnswerRequest, cards: CardCatalog, trace_id: str
+        self,
+        service: AnswerService,
+        request: AnswerRequest,
+        cards: CardCatalog,
+        trace_id: str,
+        has_points: bool = False,
     ) -> None:
         self.service = service
+        self.has_points = has_points
         self.request = request
         self.cards = cards
         self.shown_language = reply_language(request, cards)
@@ -282,13 +321,17 @@ class _Answer:
         request = self.request
         # Never ask twice in a row: after "which card?", the next reply is an answer.
         may_ask = not (request.history and request.history[-1].options)
-        tools = tool_schemas(self.cards.names(self.language), may_ask)
+        tools = tool_schemas(self.cards.names(self.language), may_ask, self.has_points)
         messages: list[ChatMessage] = [
             {"role": "system", "content": ANSWER_PROMPT},
             {
                 "role": "user",
                 "content": build_prompt(
-                    request.question, self.sources, request.history, self.shown_language
+                    request.question,
+                    self.sources,
+                    request.history,
+                    self.shown_language,
+                    request.location is not None,
                 ),
             },
         ]
@@ -359,6 +402,12 @@ class _Answer:
             if len(options) < 2 or self._already_named(options) or _chooses(self.request.question):
                 return None
             return self._clarify(options)
+        if (
+            call.name == "find_service_points"
+            and self.has_points
+            and not _asks_price(self.request.question)
+        ):
+            return self._find_places(call)
         if call.name == "compare_cards":
             cards = self._named_cards(arguments.get("cards"))
             attributes = _strings(arguments.get("attributes"))
@@ -374,6 +423,94 @@ class _Answer:
         self._first_text()
         yield DeltaEvent(text=sentences[self.language])
         yield self._done(reply_type=ReplyType.CLARIFICATION, options=options)
+
+    async def _find_places(self, call: ToolCall) -> AsyncGenerator[Contract]:
+        """The nearest places, written in code from the bank's own list, or a question where
+        to look."""
+        yield StatusEvent(stage=AnswerStage.LOCATING)
+        started = time.perf_counter()
+        arguments = call.parsed()
+        kind = str(arguments.get("kind"))
+        kinds = {"atm": {"atm"}, "payment_terminal": {"payment_terminal"}}.get(
+            kind, {"branch", "department"}
+        )
+        kind = kind if kind in ("atm", "payment_terminal") else "branch"
+        asked = [Feature(f) for f in _strings(arguments.get("features")) if f in set(Feature)]
+        named = str(arguments.get("area") or "").strip()[:MAX_AREA]
+        location = self.request.location
+        use_location = location is not None and (bool(arguments.get("near_me")) or not named)
+        # What was looked for, never where the user is.
+        self._step(call.name, ", ".join([kind, *asked, "near me" if use_location else named]), 0)
+
+        async with self.service.sessions() as session:
+            points = await snapshot_points(session, self.request.dataset_id)
+            # Off the event loop: a whole city takes about 0.1 s, and other answers stream.
+            area = (
+                None
+                if use_location or not named
+                else await asyncio.to_thread(find_area, named, points)
+            )
+            if location is not None and use_location:
+                origin = Position(location.latitude, location.longitude)
+            elif area is not None:
+                origin = area.center
+            else:
+                self._first_text()
+                ask = UNKNOWN_PLACE if named else ASK_WHERE
+                yield DeltaEvent(text=ask[self.language])
+                yield self._done(reply_type=ReplyType.LOCATION_REQUEST)
+                return
+            of_kind = [point for point in points if point.kind in kinds]
+            unknown = [f for f in asked if not any(offers(point, [f]) for point in of_kind)]
+            features = [feature for feature in asked if feature not in unknown]
+            fitting = [point for point in of_kind if offers(point, features)]
+            found = nearest_points(fitting, origin, MAX_PLACES, area)
+            entries = await point_entries(
+                session,
+                self.request.dataset_id,
+                [spot.points[0].point_id for spot in found],
+                (self.language, MAIN_LANGUAGE),
+            )
+        none_inside = (
+            area is not None
+            and area.is_place
+            and not any(point.point_id in area.members for point in fitting)
+        )
+        shown = [
+            (spot, entries[id_]) for spot in found if (id_ := spot.points[0].point_id) in entries
+        ]
+        self.sources = [
+            as_source(entry.passage, entry.page, number, 1.0)
+            for number, (_, entry) in enumerate(shown, 1)
+        ]
+        self.steps[-1] = self.steps[-1].model_copy(
+            update={"duration_ms": round((time.perf_counter() - started) * 1000, 1)}
+        )
+        self._first_text()
+        yield SourcesEvent(sources=self.sources)
+        yield PlacesEvent(
+            title=place_replies.title(self.language, kind, features, named if area else None),
+            note=place_replies.note(self.language, unknown, none_inside),
+            near_user=area is None,
+            places=[
+                Place(
+                    passage_id=entry.passage.id,
+                    name=entry.point.name,
+                    address=entry.point.address,
+                    distance_m=round(spot.distance),
+                    count=len(spot.points),
+                    features=[FEATURE_NAMES[self.language][f] for f in spot.features],
+                    opening_hours=list(entry.point.opening_hours),
+                    phones=list(entry.point.phones),
+                    latitude=spot.points[0].position.latitude,
+                    longitude=spot.points[0].position.longitude,
+                )
+                for spot, entry in shown
+            ],
+        )
+        yield self._done(
+            reply_type=ReplyType.PLACES, cited=[source.passage_id for source in self.sources]
+        )
 
     async def _compare_named(
         self, cards: list[Card], attributes: list[str]
@@ -593,6 +730,13 @@ def _words(text: str) -> set[str]:
 def _card_type(kind: str) -> CardType | None:
     """The type the model asked for; None for "all"."""
     return CardType(kind) if kind in set(CardType) else None
+
+
+def _asks_price(question: str) -> bool:
+    """Whether the question is about a price or limit and not also about where to go: "what
+    does a safe box cost there?"."""
+    text = question.casefold()
+    return _PRICE.search(text) is not None and _WHERE.search(text) is None
 
 
 def _chooses(question: str) -> bool:

@@ -15,6 +15,7 @@ from abb_rag.answering import AnswerService, answer_events
 from abb_rag.cards import load_catalog
 from abb_rag.config import Settings
 from abb_rag.db import SessionDep
+from abb_rag.places import has_points
 from abb_rag.retrieval import HybridConfig, ready_dataset
 from abb_rag.routes.snapshots import EmbedderDep
 
@@ -65,6 +66,7 @@ async def answer(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose different cards to compare."
         )
+    located = await has_points(session, body.dataset_id)
     # Give the connection back now: this session would otherwise stay open while the answer
     # streams, and ten simultaneous answers would use up the pool.
     await session.close()
@@ -79,7 +81,7 @@ async def answer(
         search=HybridConfig.of(settings),
     )
     trace_id = request.headers.get("x-trace-id") or uuid4().hex
-    events = answer_events(service, body, cards, trace_id)
+    events = answer_events(service, body, cards, trace_id, located)
     return StreamingResponse(_frames(events), media_type="text/event-stream", headers=SSE_HEADERS)
 
 

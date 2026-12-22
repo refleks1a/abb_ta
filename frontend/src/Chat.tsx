@@ -7,6 +7,8 @@ import {
   createConversation,
   type ConversationSummary,
   type Guardrail,
+  type Location,
+  type PlacesEvent,
   type Redaction,
   type SavedPassage,
   type Source,
@@ -14,6 +16,8 @@ import {
 import { ComparePicker } from './ComparePicker'
 import { citedPassages } from './citations'
 import { ComparisonTable } from './ComparisonTable'
+import { PlacesList } from './PlacesList'
+import { ShareLocation } from './ShareLocation'
 import { SourcePanel } from './SourcePanel'
 
 /** What the server is doing, then how the turn ended. */
@@ -21,6 +25,7 @@ const WORKING = {
   searching: 'Searching the saved pages…',
   listing: 'Listing the cards…',
   comparing: 'Comparing the cards…',
+  locating: 'Looking through the branches and ATMs…',
   writing: 'Writing…',
 } as const
 type Stage = keyof typeof WORKING | 'done' | 'stopped' | 'failed'
@@ -36,6 +41,10 @@ type Turn = {
   /** A comparison's columns, and its rows as they arrive. */
   cards: ComparedCard[]
   rows: ComparisonRow[]
+  /** Branches or ATMs, when that is the reply. */
+  places: PlacesEvent | null
+  /** The reply asks where to look. */
+  asksLocation: boolean
   /** The products offered when the reply asks which one was meant. */
   options: string[]
   cited: string[]
@@ -84,8 +93,11 @@ export function Chat({
     void ask(text)
   }
 
-  /** `compare` holds the IDs of cards to compare directly, from the pickers. */
-  const ask = async (text: string, compare?: string[]) => {
+  /**
+   * `compare` holds the IDs of cards to compare directly, from the pickers; `location` the
+   * user's position, shared for this question only.
+   */
+  const ask = async (text: string, extra: { compare?: string[]; location?: Location } = {}) => {
     if (busy || !datasetId) return
     const key = nextKey.current++
     setTurns((all) => [
@@ -94,11 +106,13 @@ export function Chat({
         key,
         question: text,
         answer: '',
-        stage: compare ? 'comparing' : 'searching',
+        stage: extra.compare ? 'comparing' : 'searching',
         sources: [],
         query: null,
         cards: [],
         rows: [],
+        places: null,
+        asksLocation: false,
         options: [],
         cited: [],
         answerFound: null,
@@ -125,6 +139,7 @@ export function Chat({
           delta: ({ text: piece }) => update(key, (turn) => ({ answer: turn.answer + piece })),
           comparison: ({ cards }) => update(key, () => ({ cards, rows: [] })),
           row: (row) => update(key, (turn) => ({ rows: [...turn.rows, row] })),
+          places: (places) => update(key, () => ({ places })),
           // A guardrail's fixed sentence replaces whatever was streamed.
           done: (done) =>
             update(key, (turn) => ({
@@ -135,11 +150,12 @@ export function Chat({
               answer: done.replacement ?? turn.answer,
               cards: done.replacement ? [] : turn.cards,
               options: done.options ?? [],
+              asksLocation: done.reply_type === 'location_request',
             })),
           error: ({ message }) => update(key, () => ({ stage: 'failed', error: message })),
         },
         abort.signal,
-        compare,
+        extra,
       )
       // A stream that closes without `done` or `error` did not finish.
       update(key, (turn) =>
@@ -178,7 +194,9 @@ export function Chat({
         datasetId={datasetId}
         disabled={busy}
         onCompare={(first, second) =>
-          void ask(`Compare ${first.name} and ${second.name}`, [first.card_id, second.card_id])
+          void ask(`Compare ${first.name} and ${second.name}`, {
+            compare: [first.card_id, second.card_id],
+          })
         }
       />
       {turns.map((turn, index) => (
@@ -188,6 +206,11 @@ export function Chat({
           onOpen={setOpen}
           // Only the latest question can still be answered with a click.
           onPick={index === turns.length - 1 ? (option) => void ask(option) : undefined}
+          onLocation={
+            index === turns.length - 1
+              ? (location) => void ask(turn.question, { location })
+              : undefined
+          }
         />
       ))}
       <form className="ask" onSubmit={submit}>
@@ -237,10 +260,12 @@ function TurnView({
   turn,
   onOpen,
   onPick,
+  onLocation,
 }: {
   turn: Turn
   onOpen: (passage: SavedPassage) => void
   onPick?: (option: string) => void
+  onLocation?: (location: Location) => void
 }) {
   const byNumber = new Map(turn.sources.map((source) => [source.number, source]))
   const comparison = turn.cards.length > 0
@@ -270,7 +295,10 @@ function TurnView({
             onOpen={onOpen}
           />
         )}
-        {working && !turn.answer && (
+        {turn.places && (
+          <PlacesList found={turn.places} passages={turn.sources} onOpen={onOpen} />
+        )}
+        {working && !turn.answer && !turn.places && (
           <span className="muted">
             {turn.stage === 'searching' && turn.query ? `Searching again: “${turn.query}”…` : working}
           </span>
@@ -285,6 +313,9 @@ function TurnView({
           ))}
         </div>
       )}
+      {turn.stage === 'done' && turn.asksLocation && (
+        <ShareLocation disabled={!onLocation} onLocation={(location) => onLocation?.(location)} />
+      )}
       {turn.stage === 'stopped' && <p className="note">Stopped. The partial answer is saved as interrupted.</p>}
       {turn.stage === 'failed' && <p className="note error">{turn.error ?? 'The answer failed.'}</p>}
       {turn.stage === 'done' && turn.guardrail === 'no_source' && (
@@ -293,7 +324,7 @@ function TurnView({
       {turn.stage === 'done' && turn.guardrail === 'moderation' && (
         <p className="note">Declined by the content check; the question was not answered.</p>
       )}
-      {cited.length > 0 && (
+      {cited.length > 0 && !turn.places && (
         <ul className="sources">
           {cited.map((source) => (
             <li key={source.passage_id}>

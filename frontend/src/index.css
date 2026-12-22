@@ -353,6 +353,32 @@ dialog.source .actions {
   color: inherit;
 }
 
+/* Branches and ATMs */
+.places ol {
+  margin: 0.5rem 0 0;
+  padding-left: 1.4rem;
+}
+
+.places li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.place-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.place-head .distance {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.places .actions {
+  gap: 1rem;
+}
+
 /* Interactions */
 .tiles {
   display: grid;

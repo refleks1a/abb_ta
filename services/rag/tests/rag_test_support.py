@@ -133,6 +133,44 @@ def cards_payload(nonce: str) -> bytes:
     return export.model_dump_json().encode()
 
 
+def places_payload(nonce: str) -> bytes:
+    """ATMs in Xırdalan and Yasamal and a branch, in Azerbaijani and partly in English."""
+
+    def spot(
+        point_id: str, language: str, address: str, position: tuple[float, float], *labels: str
+    ) -> ServicePoint:
+        branch = point_id.startswith("branch")
+        return ServicePoint(
+            id=point_id,
+            kind=ServicePointKind.BRANCH if branch else ServicePointKind.ATM,
+            language=language,
+            name=f"{point_id} {nonce}",
+            address=address,
+            latitude=position[0],
+            longitude=position[1],
+            features=list(labels),
+            opening_hours=["Bazar ertəsi – Cümə: 09:00 - 17:00"] if branch else [],
+            source_url="https://abb-bank.az/atm",
+        )
+
+    points = [
+        spot("atm:1", "az", "Xırdalan şəh., H.Əliyev pr. 1", (40.450, 49.755), "Cash-in"),
+        spot("atm:1", "en", "1 H.Aliyev ave., Khirdalan", (40.450, 49.755)),
+        spot("atm:2", "az", "Xırdalan şəh., Nizami küç. 4", (40.456, 49.757)),
+        spot("atm:3", "az", "Bakı, Yasamal r., 9", (40.380, 49.800), "Cash-in", "24/7"),
+        spot("branch:1", "az", "Bakı, Yasamal r., 10", (40.381, 49.801)),
+    ]
+    export = DatasetExport(
+        source="https://abb-bank.az",
+        scraper_version="test",
+        generated_at=NOW,
+        pages=[],
+        service_points=points,
+        crawl=CrawlSummary.of(NOW, NOW, [], []),
+    )
+    return export.model_dump_json().encode()
+
+
 def upload(client: TestClient, payload: bytes) -> tuple[int, dict[str, Any]]:
     response = client.post(
         "/v1/snapshots",

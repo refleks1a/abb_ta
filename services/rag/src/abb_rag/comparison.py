@@ -64,9 +64,11 @@ async def gather_evidence(
     vector: list[float],
     language: Language,
 ) -> CardEvidence:
-    """For each card: the summary and tariffs of its page in `language` and in Azerbaijani,
-    then the passages of those pages closest to `vector`."""
-    languages = (language, MAIN_LANGUAGE)
+    """For each card: the summary and tariffs of its page in two languages, then the passages
+    of those pages closest to `vector`. The second language is Azerbaijani, or English for an
+    Azerbaijani question: versions label the same term differently, and one may be clearer
+    (Platinum's yearly fee is "Komissiya" in Azerbaijani, "Service fee" in English)."""
+    languages = (language, MAIN_LANGUAGE if language != MAIN_LANGUAGE else "en")
     pages = [card.page_ids(languages) for card in cards]
     tables = await key_passages(session, [id_ for ids in pages for id_ in ids], TABLES_PER_PAGE)
     by_card: list[list[Source]] = []

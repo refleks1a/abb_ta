@@ -302,7 +302,7 @@
           "chat"
         ],
         "summary": "Ask",
-        "description": "Ask a question. Card numbers and IBANs are removed from it first; it is then stored\nat once, the answer streams back, and its outcome (completed, interrupted or failed) is\nstored when the stream ends. The last turns of the conversation go with the question, so\na follow-up is understood; `compare` compares the picked cards directly.",
+        "description": "Ask a question. Card numbers and IBANs are removed from it first; it is then stored\nat once, the answer streams back, and its outcome (completed, interrupted or failed) is\nstored when the stream ends. The last turns of the conversation go with the question, so\na follow-up is understood; `compare` compares the picked cards directly. A shared\n`location` is passed on for this one answer and never stored or logged.",
         "operationId": "ask_api_conversations__conversation_id__messages_post",
         "parameters": [
           {
@@ -566,6 +566,7 @@
               "delta",
               "comparison",
               "row",
+              "places",
               "done",
               "error"
             ],
@@ -592,6 +593,9 @@
                 "$ref": "#/components/schemas/RowEvent"
               },
               {
+                "$ref": "#/components/schemas/PlacesEvent"
+              },
+              {
                 "$ref": "#/components/schemas/DoneEvent"
               },
               {
@@ -616,6 +620,7 @@
           "searching",
           "listing",
           "comparing",
+          "locating",
           "writing"
         ],
         "title": "AnswerStage"
@@ -687,6 +692,16 @@
               }
             ],
             "title": "Compare"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Location"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -695,7 +710,7 @@
           "question"
         ],
         "title": "AskRequest",
-        "description": "Browser → API: a question in a conversation. `compare` holds the IDs of the cards\nchosen in the card pickers."
+        "description": "Browser → API: a question in a conversation. `compare` holds the IDs of the cards\nchosen in the card pickers; `location` is sent when the user shares it."
       },
       "CardList": {
         "properties": {
@@ -1179,7 +1194,7 @@
           "median_first_text_ms"
         ],
         "title": "InteractionCounts",
-        "description": "Questions by outcome. `completed` includes `not_found` (completed answers that cited\nno source), `declined` (questions refused by the moderation check) and `clarified`\n(replies that asked which product was meant); `in_progress` counts answers still\nstreaming."
+        "description": "Questions by outcome. `completed` includes `not_found` (completed answers that cited\nno source), `declined` (questions refused by the moderation check) and `clarified`\n(replies that asked back: which product, or where); `in_progress` counts answers still\nstreaming."
       },
       "InteractionStats": {
         "properties": {
@@ -1221,6 +1236,30 @@
           "totals"
         ],
         "title": "InteractionStats"
+      },
+      "Location": {
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "title": "Location",
+        "description": "Where the user is, when they chose to share it. It is used for one question and never\nstored, logged or sent to OpenAI."
       },
       "MessageEvent": {
         "properties": {
@@ -1300,6 +1339,123 @@
           "service_point"
         ],
         "title": "PassageType"
+      },
+      "Place": {
+        "properties": {
+          "passage_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Passage Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "distance_m": {
+            "type": "integer",
+            "title": "Distance M"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "opening_hours": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Opening Hours"
+          },
+          "phones": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Phones"
+          },
+          "latitude": {
+            "type": "number",
+            "title": "Latitude"
+          },
+          "longitude": {
+            "type": "number",
+            "title": "Longitude"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "passage_id",
+          "name",
+          "address",
+          "distance_m",
+          "count",
+          "features",
+          "opening_hours",
+          "phones",
+          "latitude",
+          "longitude"
+        ],
+        "title": "Place",
+        "description": "One spot with a branch, ATM or terminal, as the bank lists it. `count` is how many of\nthem stand there; `passage_id` is the saved entry."
+      },
+      "PlacesEvent": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "near_user": {
+            "type": "boolean",
+            "title": "Near User"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/Place"
+            },
+            "type": "array",
+            "title": "Places"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "note",
+          "near_user",
+          "places"
+        ],
+        "title": "PlacesEvent",
+        "description": "Places by distance from a named area's middle, or from the user (`near_user`). The\nsecond list would give the user's position away, so it is shown and never stored."
       },
       "ReadinessReport": {
         "properties": {
@@ -1480,10 +1636,12 @@
         "enum": [
           "answer",
           "clarification",
-          "comparison"
+          "comparison",
+          "places",
+          "location_request"
         ],
         "title": "ReplyType",
-        "description": "`clarification`: the reply asks which product was meant, and offers `options`.\n`comparison`: the reply is a table, sent as `comparison` and `row` events."
+        "description": "`clarification`: the reply asks which product was meant, and offers `options`.\n`comparison`: the reply is a table, sent as `comparison` and `row` events. `places`: a\nlist of branches, ATMs or terminals, sent as one `places` event. `location_request`: the\nreply asks for an area or the user's position."
       },
       "RowEvent": {
         "properties": {

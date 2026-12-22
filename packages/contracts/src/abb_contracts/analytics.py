@@ -14,7 +14,7 @@ Bucket = Literal["hour", "day"]
 class InteractionCounts(Contract):
     """Questions by outcome. `completed` includes `not_found` (completed answers that cited
     no source), `declined` (questions refused by the moderation check) and `clarified`
-    (replies that asked which product was meant); `in_progress` counts answers still
+    (replies that asked back: which product, or where); `in_progress` counts answers still
     streaming."""
 
     total: int

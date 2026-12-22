@@ -26,7 +26,7 @@ const SHORT: Record<Outcome | 'all', string> = {
   answered: 'Answered',
   not_found: 'Not found',
   declined: 'Declined',
-  clarified: 'Asked which',
+  clarified: 'Asked back',
   stopped: 'Stopped',
   failed: 'Failed',
   in_progress: 'In progress',

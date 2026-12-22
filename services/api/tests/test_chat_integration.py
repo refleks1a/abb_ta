@@ -37,6 +37,8 @@ from abb_contracts.chat import (
     ErrorEvent,
     Guardrail,
     MessageEvent,
+    Place,
+    PlacesEvent,
     ReplyType,
     RowEvent,
     SourcesEvent,
@@ -635,3 +637,72 @@ async def test_line_separators_in_an_answer_do_not_cut_its_event_short(
     assert message.status == "completed"
     assert message.answer == text
     assert _frames(response.text)[1] == ("delta", {"text": text})
+
+
+def _places(near_user: bool) -> Script:
+    place = Place(
+        passage_id=PASSAGE_ID,
+        name="ATM 1",
+        address="Yasamal r., 9",
+        distance_m=310,
+        count=1,
+        features=["cash-in"],
+        opening_hours=[],
+        phones=[],
+        latitude=40.38,
+        longitude=49.8,
+    )
+    title = "ABB ATMs nearest to you" if near_user else "Yasamal: nearest ABB ATMs"
+    found = PlacesEvent(title=title, note=None, near_user=near_user, places=[place])
+    return [
+        StatusEvent(stage=AnswerStage.LOCATING),
+        found,
+        DONE.model_copy(update={"reply_type": ReplyType.PLACES}),
+    ]
+
+
+async def test_places_in_an_area_are_stored(converse: Callable[..., Any]) -> None:
+    [message] = await converse(({"question": "ATMs in Yasamal?"}, _places(near_user=False)))
+    assert message.answer == "Yasamal: nearest ABB ATMs\n1. Yasamal r., 9 (0.3 km; cash-in)"
+    assert (message.reply_type, message.cited_passage_ids) == ("places", [PASSAGE_ID])
+
+
+async def test_nothing_about_a_shared_location_is_stored(
+    converse: Callable[..., Any], database_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Neither the position nor the list: the closest ATMs would tell where the user was."""
+    location = {"latitude": 40.37891, "longitude": 49.80456}
+    with caplog.at_level("DEBUG"):
+        [message] = await converse(
+            ({"question": "Nearest ATM?", "location": location}, _places(near_user=True))
+        )
+    assert SENT[-1]["location"] == location  # used for this one answer
+    assert message.answer == "ABB ATMs nearest to you"
+    assert (message.cited_passage_ids, message.answer_found) == ([], True)
+    engine = create_async_engine(database_url)
+    async with engine.connect() as connection:
+        row = await connection.execute(
+            text("SELECT to_jsonb(m)::text FROM app.messages m WHERE id = :id"), {"id": message.id}
+        )
+        stored = str(row.scalar_one())
+    await engine.dispose()
+    for secret in ("40.37891", "49.80456", "Yasamal", str(PASSAGE_ID)):
+        assert secret not in stored
+        assert secret not in "".join(str(vars(record)) for record in caplog.records)
+
+
+async def test_asking_where_to_look_counts_as_asking_back(
+    ask: Callable[..., Any], database_url: str
+) -> None:
+    done = CLARIFIED.model_copy(update={"reply_type": ReplyType.LOCATION_REQUEST, "options": []})
+    script: Script = [DeltaEvent(text="Where should I look?"), done]
+    _, [message] = await ask(lambda: httpx.Response(200, content=_sse(script)))
+    app = create_app(Settings(database_url=database_url))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as api,
+    ):
+        [listed] = (await api.get("/api/messages?outcome=clarified&limit=1")).json()["questions"]
+        missing = (await api.get("/api/messages?outcome=not_found&limit=100")).json()["questions"]
+    assert (listed["message_id"], listed["outcome"]) == (str(message.id), "clarified")
+    assert str(message.id) not in {item["message_id"] for item in missing}
