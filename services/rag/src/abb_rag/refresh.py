@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from abb_contracts.export import DatasetExport
 from abb_contracts.refresh import CrawlProgress, CrawlStep, RefreshJob, RefreshStage
 from abb_contracts.snapshots import SnapshotStatus
+from abb_rag import telemetry
 from abb_rag.models import Dataset, Refresh, ServicePoint
 
 log = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ async def latest(session: AsyncSession) -> Refresh | None:
         elif dataset is not None and dataset.status == SnapshotStatus.READY:
             job.done, job.total = dataset.embedded_count, dataset.passage_count
             job.stage, job.finished_at = RefreshStage.READY, dataset.published_at or now
+            telemetry.REFRESHES.labels("ready").inc()
         else:
             _fail(job, (dataset.error if dataset else None) or "The new snapshot is gone.")
     elif now - (job.seen_at or job.created_at) > SILENCE:
@@ -116,6 +118,7 @@ async def fail(session: AsyncSession, job: Refresh, reason: str) -> None:
 
 def _fail(job: Refresh, reason: str) -> None:
     log.warning("refresh %s failed: %s", job.id, reason)
+    telemetry.REFRESHES.labels("failed").inc()
     job.stage, job.error, job.finished_at = RefreshStage.FAILED, reason, datetime.now(UTC)
 
 

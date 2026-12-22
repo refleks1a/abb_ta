@@ -59,7 +59,7 @@ export function Refresh({ onDone }: { onDone: () => void }) {
       </button>
       {!job && !error && (
         <p className="muted small">
-          Collects the bank's site again, in about 25 minutes. Chats keep working meanwhile.
+          Collects the bank's site again, which takes from 25 minutes to over an hour. Chats keep working meanwhile.
         </p>
       )}
       {job && running && <Progress job={job} />}

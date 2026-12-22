@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from abb_contracts.chat import SavedPassage, Source
 from abb_contracts.snapshots import PassageType, SnapshotStatus
+from abb_rag import telemetry
 from abb_rag.config import Settings
 from abb_rag.embeddings import Embedder
 from abb_rag.lexical import query_phrases, query_terms
@@ -111,11 +112,11 @@ async def hybrid(
 ) -> list[Source]:
     """The `limit` best passages for `question` in `language`, plus up to
     `config.sibling_hits` Azerbaijani versions of top hits, numbered from 1."""
-    by_keyword = await _keyword_ranks(session, dataset_id, question, config.per_language)
-    ranked = [
-        *await _dense_ranks(session, dataset_id, vector, config.per_language),
-        *by_keyword,
-    ]
+    with telemetry.scope("search.keyword"):
+        by_keyword = await _keyword_ranks(session, dataset_id, question, config.per_language)
+    with telemetry.scope("search.dense"):
+        by_meaning = await _dense_ranks(session, dataset_id, vector, config.per_language)
+    ranked = [*by_meaning, *by_keyword]
     scores: dict[UUID, float] = defaultdict(float)
     native: set[UUID] = set()
     for passage_id, passage_language, rank in ranked:

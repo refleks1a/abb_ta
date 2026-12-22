@@ -6,6 +6,9 @@ name: abb-assistant
 services:
   db:
     image: pgvector/pgvector:pg17
+    # Searches run in parallel workers that share memory; Docker's 64 MB run out at about eight
+    # searches at once.
+    shm_size: 256mb
     environment:
       POSTGRES_DB: abb
       POSTGRES_USER: postgres
@@ -35,6 +38,9 @@ services:
       RAG_ANSWER_MODEL: ${RAG_ANSWER_MODEL:-gpt-6-luna}
       RAG_ANSWER_REASONING_EFFORT: ${RAG_ANSWER_REASONING_EFFORT-none}
       RAG_MODERATION_MODEL: ${RAG_MODERATION_MODEL-omni-moderation-latest}
+      RAG_METRICS_PORT: 9100
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
     depends_on:
       db:
         condition: service_healthy
@@ -79,6 +85,9 @@ services:
       APP_FIREBASE_AUTH_DOMAIN: ${APP_FIREBASE_AUTH_DOMAIN:-}
       APP_FIREBASE_APP_ID: ${APP_FIREBASE_APP_ID:-}
       APP_OPERATOR_IDS: ${APP_OPERATOR_IDS:-}
+      APP_METRICS_PORT: 9100
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
     depends_on:
       rag:
         condition: service_healthy

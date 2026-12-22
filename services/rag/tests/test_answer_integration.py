@@ -11,6 +11,10 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace import ReadableSpan
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from prometheus_client import REGISTRY
 from rag_test_support import (
     cards_payload,
     delete_test_snapshots,
@@ -22,6 +26,7 @@ from rag_test_support import (
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from abb_contracts.chat import AnswerRequest
+from abb_rag import telemetry
 from abb_rag.answer_model import GenerationError, ToolCall, Usage
 from abb_rag.answering import _Answer
 from abb_rag.cards import CardCatalog
@@ -716,3 +721,86 @@ def test_near_me_does_not_mean_the_area_asked_about_before(
     model.rounds = [[_find(area="Yasamal")]]
     done = _events(client, places_id, question, history=YASAMAL)[-1][1]
     assert done["reply_type"] == reply_type
+
+
+@pytest.fixture(scope="module")
+def exporter() -> InMemorySpanExporter:
+    memory = InMemorySpanExporter()
+    telemetry.provider().add_span_processor(SimpleSpanProcessor(memory))
+    return memory
+
+
+def _tree(spans: Sequence[ReadableSpan]) -> dict[str, list[str]]:
+    """Each step's children by name, in the order they started."""
+    names = {span.context.span_id: span.name for span in spans if span.context}
+    tree: dict[str, list[str]] = {}
+    for span in sorted(spans, key=lambda span: span.start_time or 0):
+        parent = names.get(span.parent.span_id, "caller") if span.parent else "none"
+        tree.setdefault(parent, []).append(span.name)
+    return tree
+
+
+def test_a_trace_shows_every_step_and_nothing_that_was_said(
+    client: TestClient, cards_id: str, model: ScriptedModel, exporter: InMemorySpanExporter
+) -> None:
+    exporter.clear()
+    before = REGISTRY.get_sample_value("abb_tools_total", {"tool": "search"}) or 0
+    model.rounds = [[tool("search", query="gizli sorğu")], ["Secret answer 30 AZN [1]."]]
+    trace_id, caller = "ab" * 16, "cd" * 8
+    with client.stream(
+        "POST",
+        "/v1/answer",
+        json={"dataset_id": cards_id, "question": "Private question about Gold?"},
+        headers={"traceparent": f"00-{trace_id}-{caller}-01"},
+    ) as response:
+        response.read()
+    spans = exporter.get_finished_spans()
+    assert {f"{span.context.trace_id:032x}" for span in spans if span.context} == {trace_id}
+
+    tree = _tree(spans)
+    assert tree["caller"] == ["POST /v1/answer"]
+    assert tree["POST /v1/answer"] == ["answer"]
+    steps = tree["answer"]
+    assert sorted(steps[:2]) == ["moderation", "search"]  # side by side
+    assert steps[2:] == ["generate", "search", "generate"]
+    assert tree["search"] == ["search.embed", "search.keyword", "search.dense"] * 2
+
+    said = json.dumps([dict(span.attributes or {}) for span in spans], ensure_ascii=False)
+    for text in ("Private", "gizli", "Secret", "30 AZN"):
+        assert text not in said
+    [answered] = [span for span in spans if span.name == "answer"]
+    assert answered.attributes is not None
+    assert answered.attributes["result"] == "answer"
+    assert answered.attributes["tools"] == ("search",)
+    assert answered.attributes["cited"] == 1
+    assert REGISTRY.get_sample_value("abb_tools_total", {"tool": "search"}) == before + 1
+
+
+def test_a_failing_step_is_marked_by_its_kind_only(
+    client: TestClient, cards_id: str, model: ScriptedModel, exporter: InMemorySpanExporter
+) -> None:
+    exporter.clear()
+    failures = {"stage": "generate"}
+    before = REGISTRY.get_sample_value("abb_stage_errors_total", failures) or 0
+    model.pieces = [GenerationError("quotes: Private question")]
+    assert _events(client, cards_id, "Private question?")[-1][0] == "error"
+    spans = {span.name: span for span in exporter.get_finished_spans()}
+    generate = spans["generate"].attributes or {}
+    assert generate["error.type"] == "GenerationError"
+    assert (spans["answer"].attributes or {})["result"] == "error"
+    dumped = " ".join(span.to_json() for span in spans.values())
+    assert "Private" not in dumped
+    assert REGISTRY.get_sample_value("abb_stage_errors_total", failures) == before + 1
+
+
+def test_a_position_never_reaches_a_trace(
+    client: TestClient, places_id: str, model: ScriptedModel, exporter: InMemorySpanExporter
+) -> None:
+    exporter.clear()
+    model.rounds = [[_find(near_me=True)]]
+    location = {"latitude": 40.38123, "longitude": 49.80321}
+    _events(client, places_id, "Nearest ATM?", location=location)
+    dumped = " ".join(span.to_json() for span in exporter.get_finished_spans())
+    assert "places" in dumped
+    assert "40.38123" not in dumped
+    assert "49.80321" not in dumped

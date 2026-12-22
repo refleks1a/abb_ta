@@ -16,6 +16,7 @@ from abb_api.models import ClaimedGuest, Conversation, Message
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
 from abb_api.redaction import redact
 from abb_api.routes.snapshots import forward
+from abb_api.telemetry import current_trace_id
 from abb_contracts.chat import (
     AnswerEvent,
     AnswerRequest,
@@ -96,7 +97,7 @@ async def ask(
     if conversation.title is None:
         conversation.title = question[:MAX_TITLE]
     history = await recent_turns(session, conversation.id)
-    trace_id = uuid4().hex
+    trace_id = current_trace_id() or uuid4().hex
     message = Message(
         id=uuid4(),
         conversation_id=conversation.id,

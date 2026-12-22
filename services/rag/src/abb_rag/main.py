@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from abb_rag import __version__, logs
+from abb_rag import __version__, logs, telemetry
 from abb_rag.answer_model import AnswerModel, OpenAIAnswerModel
 from abb_rag.config import Settings, get_settings
 from abb_rag.db import create_engine, create_sessionmaker
@@ -37,6 +37,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(resolved.database_url)
         sessions = create_sessionmaker(engine)
+        telemetry.serve_metrics(resolved.metrics_port)
         app.state.settings = resolved
         app.state.engine = engine
         app.state.sessionmaker = sessions
@@ -57,6 +58,7 @@ def create_app(
         await engine.dispose()
 
     app = FastAPI(title="ABB RAG service", version=__version__, lifespan=lifespan)
+    telemetry.instrument(app)
     handle_database_outages(app)
     app.include_router(health.router)
     app.include_router(snapshots.router, prefix="/v1")

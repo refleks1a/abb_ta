@@ -64,7 +64,7 @@ python_version = "3.13"
 strict = true
 files = ["packages/contracts", "services/api", "services/rag", "scraper", "scripts"]
 plugins = ["pydantic.mypy"]
-mypy_path = "packages/contracts/src:services/api/src:services/rag/src:scraper/src:services/rag/tests:services/api/tests"
+mypy_path = "packages/contracts/src:services/api/src:services/rag/src:scraper/src:services/rag/tests:services/api/tests:scripts"
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]

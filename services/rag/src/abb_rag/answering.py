@@ -26,6 +26,9 @@ from contextlib import aclosing
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from opentelemetry import trace
+from opentelemetry.context import Context, get_current
+from opentelemetry.trace import Span
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from abb_contracts.base import Contract
@@ -47,8 +50,8 @@ from abb_contracts.chat import (
     TokenUsage,
     ToolStep,
 )
-from abb_contracts.snapshots import CardType
-from abb_rag import place_replies
+from abb_contracts.snapshots import CardType, SearchMode
+from abb_rag import place_replies, telemetry
 from abb_rag.answer_model import AnswerModel, ChatMessage, GenerationError, ToolCall, Usage
 from abb_rag.cards import MAIN_LANGUAGE, Card, CardCatalog, key_passages
 from abb_rag.comparison import (
@@ -97,7 +100,7 @@ from abb_rag.prompts import (
     sources_text,
     tool_schemas,
 )
-from abb_rag.retrieval import HybridConfig, as_source, hybrid, merged
+from abb_rag.retrieval import HybridConfig, as_source, hybrid, merged, nearest
 
 log = logging.getLogger(__name__)
 
@@ -155,6 +158,7 @@ class AnswerService:
     passages: int = 8
     followup_passages: int = 4
     search: HybridConfig = field(default_factory=HybridConfig)
+    mode: SearchMode = SearchMode.HYBRID  # dense only in experiments
 
 
 def reply_language(request: AnswerRequest, cards: CardCatalog) -> Language | None:
@@ -207,6 +211,8 @@ class _Answer:
         }
         self.sources: list[Source] = []
         self.steps: list[ToolStep] = []
+        # Every step's parent, passed on by hand: a stream's `yield`s leave the context.
+        self.context: Context = get_current()
         self.resolved_query: str | None = None
         self.input_tokens = 0
         self.output_tokens = 0
@@ -218,6 +224,18 @@ class _Answer:
         self.moderation_ms: float | None = None
 
     async def events(self) -> AsyncGenerator[Contract]:
+        with telemetry.step("answer", self.context, snapshot=str(self.request.dataset_id)) as span:
+            self.context = trace.set_span_in_context(span, self.context)
+            async with aclosing(self._told()) as events:
+                async for event in events:
+                    if isinstance(event, DoneEvent):
+                        _describe(span, event, len(self.sources))
+                    elif isinstance(event, ErrorEvent):
+                        span.set_attribute("result", "error")
+                    yield event
+
+    async def _told(self) -> AsyncGenerator[Contract]:
+        """The events, with every expected failure told as an `error` event."""
         finished = False
         try:
             async with aclosing(self._events()) as events:
@@ -272,7 +290,8 @@ class _Answer:
         blocking every question during an outage would hurt more."""
         started = time.perf_counter()
         try:
-            flagged = await moderator.flagged(self.request.question)
+            with telemetry.scope("moderation", self.context):
+                flagged = await moderator.flagged(self.request.question)
         except ModerationError as exc:
             log.warning(
                 "moderation unavailable; answering anyway",
@@ -300,25 +319,33 @@ class _Answer:
         return merged(alone, in_context)
 
     async def _search(self, query: str, limit: int) -> list[Source]:
-        [vector] = await self.service.embedder.embed([query])
-        async with self.service.sessions() as session:
-            return await hybrid(
-                session,
-                self.request.dataset_id,
-                query,
-                vector,
-                limit,
-                language_of(self.cards.without_names(query)),
-                self.service.search,
-            )
+        mode = self.service.mode
+        with telemetry.scope("search", self.context, mode=mode, limit=limit) as span:
+            with telemetry.scope("search.embed"):
+                [vector] = await self.service.embedder.embed([query])
+            async with self.service.sessions() as session:
+                if mode is SearchMode.DENSE:
+                    return await nearest(session, self.request.dataset_id, vector, limit)
+                found = await hybrid(
+                    session,
+                    self.request.dataset_id,
+                    query,
+                    vector,
+                    limit,
+                    language_of(self.cards.without_names(query)),
+                    self.service.search,
+                )
+            span.set_attribute("passages", [str(source.passage_id) for source in found])
+            return found
 
     async def _card_evidence(self, cards: list[Card], attributes: list[str]) -> CardEvidence:
         query = "; ".join(attributes)[:MAX_QUERY] or self.request.question
-        [vector] = await self.service.embedder.embed([query])
-        async with self.service.sessions() as session:
-            return await gather_evidence(
-                session, self.request.dataset_id, cards, vector, self.language
-            )
+        with telemetry.scope("search.cards", self.context, cards=len(cards)):
+            [vector] = await self.service.embedder.embed([query])
+            async with self.service.sessions() as session:
+                return await gather_evidence(
+                    session, self.request.dataset_id, cards, vector, self.language
+                )
 
     # The reply
 
@@ -349,16 +376,18 @@ class _Answer:
             stream = self.service.model.stream(
                 messages, tools if tools_left else (), request.safety_identifier
             )
-            async with aclosing(stream) as pieces:
-                async for piece in pieces:
-                    if isinstance(piece, Usage):
-                        self._count(piece)
-                    elif isinstance(piece, ToolCall):
-                        call = piece
-                    else:
-                        self._first_text()
-                        text += piece
-                        yield DeltaEvent(text=piece)
+            with telemetry.step("generate", self.context, tools_left=tools_left) as span:
+                async with aclosing(stream) as pieces:
+                    async for piece in pieces:
+                        if isinstance(piece, Usage):
+                            self._count(piece, span)
+                        elif isinstance(piece, ToolCall):
+                            call = piece
+                            span.set_attribute("tool", piece.name)
+                        else:
+                            self._first_text()
+                            text += piece
+                            yield DeltaEvent(text=piece)
             if call is None:
                 break
 
@@ -564,15 +593,16 @@ class _Answer:
         stream = self.service.model.stream(
             messages, (), self.request.safety_identifier, table_schema(len(evidence.cards))
         )
-        async with aclosing(stream) as pieces:
-            async for piece in pieces:
-                if isinstance(piece, Usage):
-                    self._count(piece)
-                elif isinstance(piece, str):
-                    for row in reader.feed(piece):
-                        self._first_text()
-                        cited += [id_ for cell in row.cells for id_ in cell.cited_passage_ids]
-                        yield row
+        with telemetry.step("generate", self.context, table=True) as span:
+            async with aclosing(stream) as pieces:
+                async for piece in pieces:
+                    if isinstance(piece, Usage):
+                        self._count(piece, span)
+                    elif isinstance(piece, str):
+                        for row in reader.feed(piece):
+                            self._first_text()
+                            cited += [id_ for cell in row.cells for id_ in cell.cited_passage_ids]
+                            yield row
         if cited:
             yield self._done(reply_type=ReplyType.COMPARISON, cited=list(dict.fromkeys(cited)))
         else:
@@ -666,7 +696,12 @@ class _Answer:
 
     # Bookkeeping
 
-    def _count(self, usage: Usage) -> None:
+    def _count(self, usage: Usage, span: Span) -> None:
+        model = self.service.model.model
+        span.set_attribute("model", model)
+        for direction, tokens in (("input", usage.input_tokens), ("output", usage.output_tokens)):
+            telemetry.MODEL_TOKENS.labels(model, direction).inc(tokens)
+            span.set_attribute(f"tokens.{direction}", tokens)
         self.counted_usage = True
         self.input_tokens += usage.input_tokens
         self.output_tokens += usage.output_tokens
@@ -678,6 +713,7 @@ class _Answer:
     def _step(self, tool: str, detail: str, started: float) -> None:
         duration = round((time.perf_counter() - started) * 1000, 1)
         self.steps.append(ToolStep(tool=tool, detail=detail, duration_ms=duration))
+        telemetry.TOOLS_USED.labels(tool).inc()
 
     def _done(
         self,
@@ -734,6 +770,21 @@ class _Answer:
             },
         )
         return done
+
+
+def _describe(span: Span, done: DoneEvent, sources: int) -> None:
+    """What came out, for the trace: kinds and counts, no text."""
+    span.set_attributes(
+        {
+            "result": done.reply_type,
+            "answer_found": done.answer_found,
+            "guardrail": done.guardrail or "none",
+            "tools": [step.tool for step in done.steps],
+            "sources": sources,
+            "cited": len(done.cited_passage_ids),
+            "prompt_version": done.prompt_version,
+        }
+    )
 
 
 def _rounded(value: float | None) -> float | None:

@@ -26,6 +26,7 @@ from abb_contracts.export import DatasetExport, Extraction
 from abb_contracts.export import Page as ExportPage
 from abb_contracts.export import ServicePoint as ExportPoint
 from abb_contracts.snapshots import SnapshotSource, SnapshotStatus
+from abb_rag import telemetry
 from abb_rag.chunking import (
     CHUNKER_VERSION,
     Chunk,
@@ -147,9 +148,12 @@ async def index_snapshot(
 ) -> None:
     """Chunk, embed, store, and publish one snapshot. Never raises: failures are recorded."""
     try:
-        await _index(sessions, dataset_id, export, embedder)
+        with telemetry.scope("indexing", snapshot=str(dataset_id)):
+            await _index(sessions, dataset_id, export, embedder)
+        telemetry.INDEXING_RUNS.labels("ready").inc()
     except Exception as exc:  # recorded on the snapshot; the service keeps running
         log.exception("indexing snapshot %s failed", dataset_id)
+        telemetry.INDEXING_RUNS.labels("failed").inc()
         reason = str(exc) if isinstance(exc, EmbeddingError) else type(exc).__name__
         async with sessions() as session, session.begin():
             await session.execute(
@@ -202,24 +206,26 @@ async def _index(
             embedder.model, embedder.dimensions, row["embedding_input"]
         )
 
-    async with sessions() as session, session.begin():
-        page_rows = [_page_row(dataset_id, page_id, page) for page_id, page in pages]
-        point_rows = [_point_row(dataset_id, point_id, point) for point_id, point in points]
-        for table, values in ((Page, page_rows), (ServicePoint, point_rows), (Passage, rows)):
-            for start in range(0, len(values), INSERT_BATCH):
-                await session.execute(insert(table), values[start : start + INSERT_BATCH])
-        await session.execute(
-            update(Passage)
-            .where(Passage.dataset_id == dataset_id, Passage.page_id == Page.id)
-            .values(lexical=lexical_document())
-        )
-        await session.execute(
-            update(Dataset)
-            .where(Dataset.id == dataset_id)
-            .values(page_count=len(pages), passage_count=len(rows))
-        )
+    with telemetry.scope("indexing.store", pages=len(pages), passages=len(rows)):
+        async with sessions() as session, session.begin():
+            page_rows = [_page_row(dataset_id, page_id, page) for page_id, page in pages]
+            point_rows = [_point_row(dataset_id, point_id, point) for point_id, point in points]
+            for table, values in ((Page, page_rows), (ServicePoint, point_rows), (Passage, rows)):
+                for start in range(0, len(values), INSERT_BATCH):
+                    await session.execute(insert(table), values[start : start + INSERT_BATCH])
+            await session.execute(
+                update(Passage)
+                .where(Passage.dataset_id == dataset_id, Passage.page_id == Page.id)
+                .values(lexical=lexical_document())
+            )
+            await session.execute(
+                update(Dataset)
+                .where(Dataset.id == dataset_id)
+                .values(page_count=len(pages), passage_count=len(rows))
+            )
 
-    await _reuse(sessions, dataset_id)
+    with telemetry.scope("indexing.reuse"):
+        await _reuse(sessions, dataset_id)
     missing = await _missing(sessions, dataset_id)
     embedded = await _count_embedded(sessions, dataset_id)
     log.info(
@@ -229,19 +235,20 @@ async def _index(
         embedded,
         len(missing),
     )
-    for start in range(0, len(missing), PROGRESS_STEP):
-        batch = missing[start : start + PROGRESS_STEP]
-        vectors = await embed_all(embedder, [text for _, text in batch])
-        async with sessions() as session, session.begin():
-            await session.execute(
-                SET_VECTOR.where(PASSAGES.c.dataset_id == dataset_id),
-                [
-                    {"key": key, "vector": vector}
-                    for (key, _), vector in zip(batch, vectors, strict=True)
-                ],
-            )
-        embedded = await _count_embedded(sessions, dataset_id)
-        log.info("snapshot %s: %d of %d passages embedded", dataset_id, embedded, len(rows))
+    with telemetry.scope("indexing.embed", inputs=len(missing)):
+        for start in range(0, len(missing), PROGRESS_STEP):
+            batch = missing[start : start + PROGRESS_STEP]
+            vectors = await embed_all(embedder, [text for _, text in batch])
+            async with sessions() as session, session.begin():
+                await session.execute(
+                    SET_VECTOR.where(PASSAGES.c.dataset_id == dataset_id),
+                    [
+                        {"key": key, "vector": vector}
+                        for (key, _), vector in zip(batch, vectors, strict=True)
+                    ],
+                )
+            embedded = await _count_embedded(sessions, dataset_id)
+            log.info("snapshot %s: %d of %d passages embedded", dataset_id, embedded, len(rows))
 
     if embedded != len(rows):
         raise EmbeddingError(f"{len(rows) - embedded} passages have no vector")

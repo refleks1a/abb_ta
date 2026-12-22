@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from eval_support import FROZEN_CHECKSUM
 
 CASES = Path(__file__).resolve().parents[1] / "eval" / "cases"
 
@@ -47,11 +48,23 @@ def evidence_rank(case: dict[str, Any], hits: list[dict[str, Any]]) -> int | Non
     )
 
 
-def search(client: httpx.Client, query: str, mode: str, limit: int) -> list[dict[str, Any]]:
-    response = client.post("/api/search", json={"query": query, "limit": limit, "mode": mode})
+def search(
+    client: httpx.Client, dataset_id: str, query: str, mode: str, limit: int
+) -> list[dict[str, Any]]:
+    response = client.post(
+        "/api/search", json={"query": query, "limit": limit, "mode": mode, "dataset_id": dataset_id}
+    )
     response.raise_for_status()
     hits: list[dict[str, Any]] = response.json()["hits"]
     return hits
+
+
+def frozen(client: httpx.Client) -> str:
+    """The snapshot of the export the labels were checked against, not the current default."""
+    for snapshot in client.get("/api/snapshots").json()["snapshots"]:
+        if snapshot["checksum"] == FROZEN_CHECKSUM and snapshot["status"] == "ready":
+            return str(snapshot["dataset_id"])
+    sys.exit("The frozen export is not indexed here; upload it first (eval/README.md).")
 
 
 def describe(rank: int | None, hits: list[dict[str, Any]]) -> str:
@@ -76,15 +89,16 @@ def main() -> int:
     found: Counter[str] = Counter()
     total: Counter[str] = Counter()
     with httpx.Client(base_url=args.api, timeout=60) as client:
+        dataset_id = frozen(client)
         for case in cases:
             kind = "follow-up" if case.get("previous") else "single"
             total[kind] += 1
             line = f"{case['id']}: "
             if kind == "follow-up":
-                alone = search(client, case["question"], args.mode, args.limit)
+                alone = search(client, dataset_id, case["question"], args.mode, args.limit)
                 line += f"alone {describe(evidence_rank(case, alone), alone)}; with context "
             query = " ".join([*case.get("previous", []), case["question"]])
-            hits = search(client, query, args.mode, args.limit)
+            hits = search(client, dataset_id, query, args.mode, args.limit)
             rank = evidence_rank(case, hits)
             found[kind] += rank is not None
             print(line + describe(rank, hits))

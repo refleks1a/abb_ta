@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     static_dir: Path | None = Field(
         default=None, description="Built frontend to serve at /, when present"
     )
+    metrics_port: int | None = Field(
+        default=None, description="Serve Prometheus metrics on this port; unset turns them off"
+    )
     firebase_project_id: str | None = Field(
         default=None, description="Turns accounts on. Without it there are none: all is open"
     )
@@ -27,7 +30,7 @@ class Settings(BaseSettings):
         default="", description="Account IDs of the operators, separated by commas"
     )
 
-    @field_validator("static_dir", "firebase_project_id", mode="before")
+    @field_validator("static_dir", "firebase_project_id", "metrics_port", mode="before")
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value  # Compose passes unset variables as ""

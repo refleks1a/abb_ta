@@ -126,8 +126,9 @@ export interface paths {
         put?: never;
         /**
          * Start Refresh
-         * @description Collect the bank's site again in the background, about 25 minutes. When one is already
-         *     running, that one is returned (200). Operators only, as it costs embeddings.
+         * @description Collect the bank's site again in the background, for 25 minutes to an hour or more.
+         *     When one is already running, that one is returned (200). Operators only, as it costs
+         *     embeddings.
          */
         post: operations["start_refresh_api_refresh_post"];
         delete?: never;

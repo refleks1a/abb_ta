@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from abb_api import __version__, logs
+from abb_api import __version__, logs, telemetry
 from abb_api.chat import sweep_stale
 from abb_api.config import Settings, get_settings
 from abb_api.db import create_engine, create_sessionmaker
@@ -26,6 +26,7 @@ def create_app(settings: Settings | None = None, keys: KeySource | None = None) 
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        telemetry.serve_metrics(resolved.metrics_port)
         engine = create_engine(resolved.database_url)
         http = create_http_client(resolved.rag_url, resolved.rag_timeout_seconds)
         app.state.engine = engine
@@ -48,6 +49,7 @@ def create_app(settings: Settings | None = None, keys: KeySource | None = None) 
         else None
     )
     app.add_middleware(BrowserHeaders)
+    telemetry.instrument(app)
     handle_database_outages(app)
     app.include_router(health.router)
     app.include_router(snapshots.router, prefix="/api")

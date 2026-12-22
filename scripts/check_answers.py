@@ -16,17 +16,25 @@ and are never asked here.
 
 import argparse
 import asyncio
-import json
-import os
-import re
 import statistics
 import sys
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from uuid import UUID
+
+from eval_support import (
+    EVAL,
+    dev_cases,
+    frozen_dataset,
+    holds_evidence,
+    load,
+    local_settings,
+    normalize,
+    open_service,
+    openai_key,
+)
 
 from abb_contracts.chat import (
     AnswerRequest,
@@ -42,18 +50,9 @@ from abb_contracts.chat import (
     SourcesEvent,
     StatusEvent,
 )
-from abb_rag.answer_model import OpenAIAnswerModel
 from abb_rag.answering import AnswerService, answer_events
 from abb_rag.cards import CardCatalog, load_catalog
-from abb_rag.config import Settings
-from abb_rag.db import create_engine, create_sessionmaker
-from abb_rag.embeddings import OpenAIEmbedder
-from abb_rag.guardrails import OpenAIModerator, shown_language
-from abb_rag.retrieval import HybridConfig
-from abb_rag.routes.snapshots import default_dataset
-
-EVAL = Path(__file__).resolve().parents[1] / "eval"
-LOCAL_DATABASE = "postgresql+asyncpg://rag_svc:rag_local@127.0.0.1:5433/abb"
+from abb_rag.guardrails import shown_language
 
 
 @dataclass
@@ -148,12 +147,7 @@ class Checker:
         reply = await self.ask(case["question"], history)
         problems = basic_problems(reply, "answer")
         cited = [reply.sources[id_] for id_ in (reply.done.cited_passage_ids if reply.done else [])]
-        evidence = [(e["url"], normalize(e["quote"])) for e in case["evidence"] if e.get("quote")]
-        if not any(
-            source.page_url == url and quote in normalize(source.text)
-            for source in cited
-            for url, quote in evidence
-        ):
+        if not any(holds_evidence(case, source) for source in cited):
             problems.append("cites no evidence passage")
             for source in cited:
                 print(f"  {case['id']} cited {source.page_url} {source.heading_path}")
@@ -193,10 +187,6 @@ class Checker:
             history.append(
                 PastTurn(question=question, answer=reply.text[:2000] or "-", options=options)
             )
-
-
-def normalize(text: str) -> str:
-    return re.sub(r"\s+", " ", text).strip().casefold()
 
 
 def basic_problems(reply: Reply, expected: str | list[str]) -> list[str]:
@@ -243,11 +233,6 @@ def place_problems(expected: dict[str, Any], found: PlacesEvent | None) -> list[
     return problems
 
 
-def load(path: Path) -> list[dict[str, Any]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
-
-
 async def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=1)
@@ -256,40 +241,12 @@ async def main() -> int:
     parser.add_argument("--verbose", action="store_true", help="print passing replies too")
     args = parser.parse_args()
 
-    key = os.environ.get("OPENAI_API_KEY", "")
-    if not key:
-        sys.exit("OPENAI_API_KEY is not set; run with `uv run --env-file .env`.")
-    settings = Settings(database_url=os.environ.get("CHECK_DATABASE_URL", LOCAL_DATABASE))
-    engine = create_engine(settings.database_url)
-    sessions = create_sessionmaker(engine)
-    async with sessions() as session:
-        dataset = await default_dataset(session)
-        if dataset is None:
-            sys.exit("No ready snapshot in the local database.")
+    settings = local_settings()
+    service = open_service(settings, openai_key())
+    async with service.sessions() as session:
+        dataset = await frozen_dataset(session)
         catalog = await load_catalog(session, dataset.id)
-    service = AnswerService(
-        sessions=sessions,
-        embedder=OpenAIEmbedder(
-            key,
-            settings.embedding_model,
-            settings.embedding_dimensions,
-            settings.embedding_tokens_per_minute,
-        ),
-        model=OpenAIAnswerModel(
-            key,
-            settings.answer_model,
-            settings.answer_max_output_tokens,
-            settings.answer_reasoning_effort or None,
-        ),
-        moderator=OpenAIModerator(key, settings.moderation_model)
-        if settings.moderation_model
-        else None,
-        passages=settings.answer_passages,
-        followup_passages=settings.answer_followup_passages,
-        search=HybridConfig.of(settings),
-    )
     checker = Checker(service, dataset.id, catalog, args.verbose)
-    cases = [case for path in sorted((EVAL / "cases").glob("*.jsonl")) for case in load(path)]
     slots = asyncio.Semaphore(args.parallel)
 
     async def limited(work: Any) -> None:
@@ -299,8 +256,8 @@ async def main() -> int:
     jobs = [
         checker.case(case)
         for _ in range(args.runs)
-        for case in cases
-        if case["split"] == "dev" and args.only in case["id"]
+        for case in dev_cases()
+        if args.only in case["id"]
     ] + [
         checker.conversation(item)
         for _ in range(args.runs)
@@ -309,7 +266,6 @@ async def main() -> int:
     ]
     started = time.perf_counter()
     await asyncio.gather(*(limited(job) for job in jobs))
-    await engine.dispose()
 
     passed = checker.checked - len(checker.failures)
     print(f"\n{settings.answer_model}: {passed} of {checker.checked} replies as expected")

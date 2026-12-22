@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 from alembic import command
+from prometheus_client import REGISTRY
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -706,3 +707,37 @@ async def test_asking_where_to_look_counts_as_asking_back(
         missing = (await api.get("/api/messages?outcome=not_found&limit=100")).json()["questions"]
     assert (listed["message_id"], listed["outcome"]) == (str(message.id), "clarified")
     assert str(message.id) not in {item["message_id"] for item in missing}
+
+
+async def test_every_answer_is_counted_by_how_it_ended(ask: Callable[..., Any]) -> None:
+    def counted(name: str, **labels: str) -> float:
+        return REGISTRY.get_sample_value(name, labels) or 0
+
+    scripts: dict[str, Script] = {
+        "answered": [DeltaEvent(text="2,5% [1]."), DONE],
+        "clarified": [DeltaEvent(text="Which card do you mean?"), CLARIFIED],
+        "failed": [ErrorEvent(message="failed")],
+    }
+    route = "/api/conversations/{conversation_id}/messages"
+    requests = {"method": "POST", "route": route, "status": "200"}
+    asked = counted("abb_http_requests_total", **requests)
+    for outcome, script in scripts.items():
+        before = counted("abb_answers_total", outcome=outcome)
+        await ask(lambda script=script: httpx.Response(200, content=_sse(script)))
+        assert counted("abb_answers_total", outcome=outcome) == before + 1
+    # One series per route, whatever the conversation.
+    assert counted("abb_http_requests_total", **requests) == asked + 3
+    routes = {
+        sample.labels["route"]
+        for metric in REGISTRY.collect()
+        if metric.name == "abb_http_requests"
+        for sample in metric.samples
+    }
+    assert not [name for name in routes if re.search(r"[0-9a-f]{8}-", name)]
+
+
+async def test_a_stored_question_leads_to_its_trace(ask: Callable[..., Any]) -> None:
+    script: Script = [DeltaEvent(text="2,5% [1]."), DONE]
+    response, [message] = await ask(lambda: httpx.Response(200, content=_sse(script)))
+    assert re.fullmatch(r"[0-9a-f]{32}", message.trace_id or "")
+    assert _frames(response.text)[0][1]["trace_id"] == message.trace_id

@@ -94,8 +94,9 @@ async def get_export(dataset_id: UUID, rag: RagClientDep) -> Response:
 
 @router.post("/refresh", status_code=status.HTTP_202_ACCEPTED)
 async def start_refresh(response: Response, rag: RagClientDep, _: OperatorDep) -> RefreshJob:
-    """Collect the bank's site again in the background, about 25 minutes. When one is already
-    running, that one is returned (200). Operators only, as it costs embeddings."""
+    """Collect the bank's site again in the background, for 25 minutes to an hour or more.
+    When one is already running, that one is returned (200). Operators only, as it costs
+    embeddings."""
     code, job = await forward(rag.start_refresh())
     response.status_code = code
     return job

@@ -5,15 +5,18 @@ Run with the database up (`docker compose up -d --wait db`) and RAG_TEST_DATABAS
 
 import asyncio
 import os
+import time
 from collections.abc import Iterator, Sequence
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from rag_test_support import delete_test_snapshots, export_payload, upload, wait_ready
 
-from abb_rag import ingestion
+from abb_rag import ingestion, telemetry
 from abb_rag.config import Settings
 from abb_rag.embeddings import EmbeddingError, HashEmbedder
 from abb_rag.main import create_app
@@ -153,3 +156,27 @@ def test_reuse_only_accepts_an_indexed_file_and_refuses_any_other(client: TestCl
     assert refused.status_code == 403
     assert "only an operator" in refused.json()["detail"]
     assert len(client.get("/v1/snapshots").json()["snapshots"]) == before
+
+
+def test_a_trace_shows_how_a_snapshot_was_indexed(client: TestClient) -> None:
+    exporter = InMemorySpanExporter()
+    telemetry.provider().add_span_processor(SimpleSpanProcessor(exporter))
+    _, created = upload(client, export_payload(uuid4().hex))
+    wait_ready(client, created["dataset_id"])
+
+    # The snapshot is ready just before its last step is closed.
+    deadline = time.monotonic() + 5
+    while "indexing" not in [span.name for span in exporter.get_finished_spans()]:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+    spans = sorted(exporter.get_finished_spans(), key=lambda span: span.start_time or 0)
+    [indexing] = [span for span in spans if span.name == "indexing"]
+    assert (indexing.attributes or {})["snapshot"] == created["dataset_id"]
+    assert indexing.context
+    steps = [
+        span.name
+        for span in spans
+        if span.parent and span.parent.span_id == indexing.context.span_id
+    ]
+    assert steps == ["indexing.store", "indexing.reuse", "indexing.embed"]

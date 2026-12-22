@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     answer_max_output_tokens: int = Field(
         default=2500, description="Cap on answer tokens, including any reasoning tokens"
     )
+    metrics_port: int | None = Field(
+        default=None, description="Serve Prometheus metrics on this port; unset turns them off"
+    )
     refresh_min_share: float = Field(
         default=0.8,
         ge=0,

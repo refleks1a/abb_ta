@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from abb_api.models import Conversation, Message
 from abb_api.rag_client import AnswerStream, RagUnavailableError
+from abb_api.telemetry import ANSWER_SECONDS, ANSWERS, FIRST_TEXT
 from abb_contracts.chat import (
     MAX_TURN_ANSWER,
     MAX_TURNS,
@@ -38,6 +39,7 @@ from abb_contracts.chat import (
     MessageEvent,
     PastTurn,
     PlacesEvent,
+    ReplyType,
     RowEvent,
     StatusEvent,
     encode_event,
@@ -136,6 +138,18 @@ class AnswerRecorder:
             return "completed"
         return "failed" if self.error is not None else "interrupted"
 
+    @property
+    def outcome(self) -> str:
+        """How the metrics count it, with the names of the operator's table."""
+        done = self.done
+        if done is None:
+            return "failed" if self.error is not None else "stopped"
+        if done.guardrail is Guardrail.MODERATION:
+            return "declined"
+        if done.reply_type in (ReplyType.CLARIFICATION, ReplyType.LOCATION_REQUEST):
+            return "clarified"
+        return "answered" if done.answer_found else "not_found"
+
     def observe(self, event: object) -> None:
         now = datetime.now(UTC)
         self.first_event_at = self.first_event_at or now
@@ -219,6 +233,10 @@ class AnswerRecorder:
             await session.execute(
                 update(Message).where(Message.id == self.message_id).values(**values)
             )
+        ANSWERS.labels(self.outcome).inc()
+        ANSWER_SECONDS.observe(timings["total_ms"] / 1000)
+        if "first_text_ms" in timings:
+            FIRST_TEXT.observe(timings["first_text_ms"] / 1000)
         log.info(
             "answer recorded",
             extra={
