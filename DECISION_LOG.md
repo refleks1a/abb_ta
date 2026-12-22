@@ -553,6 +553,21 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Ask what a stored or forwarded result gives away, not only the input. The position was easy to leave out; the list of nearest ATMs says almost the same.
 - **Follow-up** — Day 6: geolocation needs HTTPS, which Cloud Run provides; check it on the hosted app.
 
+## 2026-12-22 — Four problems found while demonstrating Day 4
+
+- **Context and evidence** — A live walk through every feature showed four wrong results that the checks had passed. Each cause was measured before anything was changed.
+- **Decision or observation** —
+  - **"Nearest to me" listed Yasamal,** the area of the question before. The prompt told the model to keep the rest of an earlier request, without an exception for the user's own position. The exception is now in the prompt, and code drops an area that the question does not name itself when it asks about "me".
+  - **Branches "open on weekends" with weekday hours only.** The language versions disagree: 8 of 87 branches and departments have other hours in English, and 3 leave out Saturday. The list filtered on the Azerbaijani entry and showed the English one. When the times differ, the Azerbaijani hours are now shown and cited, with translated day names and a note of what the other page says.
+  - **"Price: 5 years" for TamKart Max,** in 11 of 24 repeated tables. The bank publishes no price for it, and its English tariffs hold the vague line "Terms: 5 years". A cell was only checked for citing its own card. A price or fee must now contain an amount, a percentage or "free", and an interest rate a percentage.
+  - **"SWIFT kodu" did not find the SWIFT code.** Keyword search ranked it 1st and dense search below 400th; rank fusion rewards passages both find, so eight mediocre ones came before it. The three best keyword matches in the question's language now always have a place, and lead when the question has at most two search terms.
+- **Results** —
+  - **Price cell:** "Not found in the uploaded data" in 16 of 16 tables, and no correct value dropped in 1,295 cells.
+  - **Short lookups:** 14 of 17 found, from 9; the 22 dev cases stay at 22. Reserving 1, 2 or 3 matches found 11, 12 and 14.
+  - **Answers:** 232 of 234 expected replies over 3 runs (22 dev cases, 34 conversations). Neither miss concerns the four fixes: a five-card table left out the interest rate, and "how long is it valid?" got "which card?" although one card had been discussed.
+- **Practice to keep or change** — A citation shows where a value comes from, not that it answers the question: check the kind of value too. Walk through the product as a user would; three of these four needed two features together.
+- **Follow-up** — Day 5: words typed without their Azerbaijani letters ("voen") do not match in keyword search. Folding the letters in the index would fix it, and needs its own measurement.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

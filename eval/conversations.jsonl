@@ -28,3 +28,7 @@
 {"id": "en-unknown-place", "language": "en", "turns": [{"question": "Is there an ABB ATM near the Eiffel Tower?", "reply": ["location_request", "answer"]}]}
 {"id": "en-not-a-location", "language": "en", "turns": [{"question": "What is the daily cash withdrawal limit at ATMs for TamKart Max?", "reply": "answer"}]}
 {"id": "az-terminal-gence", "language": "az", "turns": [{"question": "Gəncədə ödəniş terminalı haradadır?", "reply": "places", "places": {"address": "Gəncə", "within_m": 4000}}]}
+{"id": "en-near-me-after-an-area", "language": "en", "turns": [{"question": "Where is a cash-in ATM in Yasamal?", "reply": "places"}, {"question": "Which branch nearest to me is open on Saturday?", "reply": "location_request"}]}
+{"id": "en-price-not-stated", "language": "en", "turns": [{"question": "Compare the prices of TamKart Max and TamKart Gold Credit", "reply": "comparison", "contains": ["30", "Not found in the uploaded data"], "excludes": ["5 years |", ": 5 years"]}]}
+{"id": "az-short-lookups", "language": "az", "turns": [{"question": "SWIFT kodu", "reply": "answer", "contains": ["IBAZAZ2X"]}, {"question": "baş ofis ünvanı", "reply": ["answer", "places"], "contains": ["Nizami"]}]}
+{"id": "en-saturday-hours", "language": "en", "turns": [{"question": "Which ABB branch in Xətai is open on Saturday?", "reply": "places", "places": {"feature": "open on weekends"}}]}

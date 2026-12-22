@@ -2,6 +2,16 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Four fixes after a live demonstration
+
+- **Resume here.** As in the entry below: Day 4b needs the user's Firebase project; Day 5 does not.
+- **Work completed.** The four fixes in the decision log entry "Four problems found while demonstrating Day 4": `hours.py`, the kind-of-value check in `comparison.py`, reserved keyword matches in `retrieval.py`, and "near me" in `answering.py`. Tests: 281 (22 new). Conversations: 34 (4 new).
+- **Results.** 232 of 234 expected replies over 3 runs (22 dev cases, 34 conversations). Neither miss concerns the four fixes: a five-card table left out the interest rate, and "how long is it valid?" got "which card?" although one card had been discussed.
+- **Open items.**
+  - Keyword search does not match words typed without their Azerbaijani letters ("voen"); Day 5.
+  - The demonstration left 16 questions in the local database.
+  - "Which card?" is sometimes asked when only one card was discussed (1 of 3 runs).
+
 ## 2026-12-22 — Day 4 passed; branches and ATMs by area or shared location
 
 - **Resume here.** Day 4b, accounts with guest mode (Firebase); the plan is in the roadmap. It needs the user to create a Firebase project, turn on Google and email sign-in, and send the web config. Day 5 (refresh and experiments) does not depend on it.
