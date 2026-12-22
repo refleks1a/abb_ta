@@ -1384,6 +1384,17 @@
             "type": "array",
             "title": "Opening Hours"
           },
+          "hours_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Note"
+          },
           "phones": {
             "items": {
               "type": "string"
@@ -1415,7 +1426,7 @@
           "longitude"
         ],
         "title": "Place",
-        "description": "One spot with a branch, ATM or terminal, as the bank lists it. `count` is how many of\nthem stand there; `passage_id` is the saved entry."
+        "description": "One spot with a branch, ATM or terminal, as the bank lists it. `count` is how many of\nthem stand there; `passage_id` is the saved entry. `hours_note` says when the bank's\nlanguage versions give different hours."
       },
       "PlacesEvent": {
         "properties": {

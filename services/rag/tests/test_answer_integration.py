@@ -695,3 +695,24 @@ def test_a_comparison_reads_two_language_versions(
     events = _events(client, cards_id, question, compare=[GOLD, PLATINUM])
     [sources] = [data["sources"] for name, data in events if name == "sources"]
     assert sorted({source["language"] for source in sources}) == languages.split()
+
+
+YASAMAL = [{"question": "Bəs Yasamalda?", "answer": "Yasamal: ən yaxın ABB bankomatları"}]
+
+
+@pytest.mark.parametrize(
+    ("question", "reply_type"),
+    [
+        ("Which branch nearest to me is open on Saturday?", "location_request"),
+        ("Mənə ən yaxın bankomat haradadır?", "location_request"),
+        ("Где ближайший ко мне банкомат?", "location_request"),
+        ("Is there an ATM near me in Yasamal?", "places"),  # names the area itself
+        ("Which of them are open on Saturday?", "places"),  # carries it on
+    ],
+)
+def test_near_me_does_not_mean_the_area_asked_about_before(
+    client: TestClient, places_id: str, model: ScriptedModel, question: str, reply_type: str
+) -> None:
+    model.rounds = [[_find(area="Yasamal")]]
+    done = _events(client, places_id, question, history=YASAMAL)[-1][1]
+    assert done["reply_type"] == reply_type

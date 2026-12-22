@@ -47,6 +47,12 @@ class Settings(BaseSettings):
         description="Extra passages for a follow-up, found by its question joined to the "
         "earlier ones",
     )
+    search_reserved_keyword_hits: int = Field(
+        default=3,
+        ge=0,
+        le=8,
+        description="Best keyword matches in the question's language that always have a place",
+    )
     answer_max_output_tokens: int = Field(
         default=2500, description="Cap on answer tokens, including any reasoning tokens"
     )

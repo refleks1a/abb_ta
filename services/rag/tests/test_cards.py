@@ -117,3 +117,28 @@ def test_the_table_schema_has_one_field_per_card() -> None:
     row = table_schema(3)["properties"]["rows"]["items"]
     assert row["required"] == ["attribute", "card_1", "card_2", "card_3"]
     assert row["additionalProperties"] is False
+
+
+@pytest.mark.parametrize(
+    ("attribute", "cell", "kept"),
+    [
+        ("Price", "5 years", False),  # the card's validity, filling a missing price
+        ("Xidmət haqqı", "5 il", False),
+        ("Стоимость", "5 лет", False),
+        ("Price", "30 ₼ for 5 years", True),
+        ("Price", "Free for 5 years", True),
+        ("Card price", "0 / 10 AZN", True),
+        ("Komissiya", "Pulsuz", True),
+        ("Cash withdrawal fee", "2.5% (min. 2 AZN)", True),
+        ("Annual interest rate", "Up to 60 days", False),
+        ("İllik faiz dərəcəsi", "27%, 28%, 29%", True),
+        ("Validity", "5 years", True),  # other rows are not judged
+        ("Cashback", "Up to 10 categories", True),
+    ],
+)
+def test_a_price_must_be_an_amount(
+    attribute: str, cell: str, kept: bool, evidence: CardEvidence
+) -> None:
+    text = _table({"attribute": attribute, "card_1": f"{cell} [1]", "card_2": None})
+    [row] = RowReader(evidence, "en").feed(text)
+    assert row.cells[0].text == (cell if kept else "Not found in the uploaded data")

@@ -39,6 +39,18 @@ _ABSENT = re.compile(
     re.IGNORECASE,
 )
 
+_INTEREST = re.compile(r"\binterest rate|\bapr\b|\bfaiz (?:dərəcə|stavka)|процентн\w* ставк", re.I)
+_PRICE = re.compile(
+    r"\b(?:price|cost|fee|fees|commission)\b|qiymət|haqqı|komissiya|стоимость|\bцена|комисси|\bплата",
+    re.I,
+)
+_MONEY = re.compile(r"[₼$€£%]|\b(?:azn|usd|eur|gbp|manat|manats)\b|манат", re.I)
+_FREE = re.compile(
+    r"\bfree\b|\bno (?:fee|commission|charge)|without (?:a )?(?:fee|commission)|\b0\b"
+    r"|pulsuz|ödənişsiz|komissiyasız|faizsiz|бесплатн|без комисси|беспроцентн",
+    re.I,
+)
+
 
 @dataclass(frozen=True)
 class CardEvidence:
@@ -140,20 +152,33 @@ def checked_row(data: object, evidence: CardEvidence, language: Language) -> Row
     return RowEvent(
         attribute=attribute.strip(),
         cells=[
-            _checked(data.get(f"card_{number}"), sources, language)
+            _checked(attribute, data.get(f"card_{number}"), sources, language)
             for number, sources in enumerate(evidence.by_card, 1)
         ],
     )
 
 
-def _checked(cell: object, sources: Sequence[Source], language: Language) -> ComparisonCell:
+def _checked(
+    attribute: str, cell: object, sources: Sequence[Source], language: Language
+) -> ComparisonCell:
     own = {source.number: source.passage_id for source in sources}
     text = cell if isinstance(cell, str) else ""
     cited = [own[number] for number in cited_numbers(text, max(own, default=0)) if number in own]
     value = without_citations(text)
-    if not cited or not value or _ABSENT.fullmatch(value):
+    if not cited or not value or _ABSENT.fullmatch(value) or not _fits(attribute, value):
         return ComparisonCell(text=NOT_STATED[language], cited_passage_ids=[])
     return ComparisonCell(text=value, cited_passage_ids=cited)
+
+
+def _fits(attribute: str, value: str) -> bool:
+    """Whether the value can be what the row is about: a price or fee has an amount, a
+    percentage or "free", an interest rate a percentage. Without a price in its sources, the
+    model once in two tables gave "Terms: 5 years" as one."""
+    if _INTEREST.search(attribute):
+        return "%" in value or _FREE.search(value) is not None
+    if _PRICE.search(attribute):
+        return _MONEY.search(value) is not None or _FREE.search(value) is not None
+    return True
 
 
 class RowReader:

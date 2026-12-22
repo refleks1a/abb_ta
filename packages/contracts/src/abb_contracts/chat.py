@@ -193,7 +193,8 @@ class Comparison(ComparisonEvent):
 
 class Place(Contract):
     """One spot with a branch, ATM or terminal, as the bank lists it. `count` is how many of
-    them stand there; `passage_id` is the saved entry."""
+    them stand there; `passage_id` is the saved entry. `hours_note` says when the bank's
+    language versions give different hours."""
 
     passage_id: UUID
     name: str
@@ -202,6 +203,7 @@ class Place(Contract):
     count: int
     features: list[str]
     opening_hours: list[str]
+    hours_note: str | None = None
     phones: list[str]
     latitude: float
     longitude: float

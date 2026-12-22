@@ -18,6 +18,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from abb_rag.guardrails import Language
+from abb_rag.hours import hours_shown
 from abb_rag.lexical import lower
 from abb_rag.models import Page, Passage, ServicePoint
 
@@ -357,17 +359,20 @@ def _joined(point_id: str, copies: list[Any]) -> Point:
 
 @dataclass(frozen=True)
 class Entry:
-    """A point as the bank lists it in one language, with its saved passage."""
+    """A point as shown in one language, with the saved passage its hours come from."""
 
     point: ServicePoint
     passage: Passage
     page: Page
+    hours: list[str]
+    hours_note: str | None
 
 
 async def point_entries(
-    session: AsyncSession, dataset_id: UUID, point_ids: Sequence[str], languages: Sequence[str]
+    session: AsyncSession, dataset_id: UUID, point_ids: Sequence[str], language: Language
 ) -> dict[str, Entry]:
-    """Each point's entry in the first of `languages` that has it."""
+    """Each point's entry in `language`, or in Azerbaijani when it has none. Where the two
+    give different hours, the Azerbaijani ones are shown and cited."""
     rows = await session.execute(
         select(ServicePoint, Passage, Page)
         .join(Passage, Passage.service_point_id == ServicePoint.id)
@@ -375,13 +380,20 @@ async def point_entries(
         .where(
             ServicePoint.dataset_id == dataset_id,
             ServicePoint.point_id.in_(point_ids),
-            ServicePoint.language.in_(languages),
+            ServicePoint.language.in_([language, "az"]),
         )
         .options(defer(Passage.embedding), defer(Passage.lexical), defer(Page.blocks))
     )
-    entries: dict[str, Entry] = {}
-    for point, passage, page in sorted(rows, key=lambda row: languages.index(row[0].language)):
-        entries.setdefault(point.point_id, Entry(point, passage, page))
+    copies: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        copies.setdefault(row[0].point_id, {})[row[0].language] = row
+    entries = {}
+    for point_id, by_language in copies.items():
+        own = by_language.get(language) or by_language["az"]
+        main = by_language.get("az") or own
+        hours, note = hours_shown(main[0].opening_hours, own[0].opening_hours, language)
+        source = main if note else own
+        entries[point_id] = Entry(own[0], source[1], source[2], hours, note)
     return entries
 
 

@@ -31,6 +31,7 @@ export function PlacesList({
               {place.opening_hours.length > 0 && (
                 <div className="small">{place.opening_hours.join(' · ')}</div>
               )}
+              {place.hours_note && <div className="note">{place.hours_note}</div>}
               {place.phones.length > 0 && <div className="small">{place.phones.join(', ')}</div>}
               <div className="actions small">
                 {passage && (

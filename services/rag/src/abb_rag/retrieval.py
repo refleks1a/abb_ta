@@ -32,6 +32,7 @@ from abb_rag.models import Dataset, Page, Passage
 # The usual reciprocal-rank-fusion constant: rank 1 scores 1/61, rank 20 scores 1/80.
 RRF_K = 60
 SIBLING_LANGUAGE = "az"
+LOOKUP_TERMS = 2  # a question of at most this many search terms is a lookup
 _LANGUAGE_PREFIX = re.compile(r"^(https?://[^/]+)/(?:en|ru)(?=/|$)")
 
 
@@ -43,6 +44,7 @@ class HybridConfig:
     per_language: int = 40
     other_language_weight: float = 0.5
     sibling_hits: int = 2
+    reserved_keyword_hits: int = 3
 
     @classmethod
     def of(cls, settings: Settings) -> "HybridConfig":
@@ -50,6 +52,7 @@ class HybridConfig:
             per_language=settings.search_candidates_per_language,
             other_language_weight=settings.search_other_language_weight,
             sibling_hits=settings.search_sibling_hits,
+            reserved_keyword_hits=settings.search_reserved_keyword_hits,
         )
 
 
@@ -108,9 +111,10 @@ async def hybrid(
 ) -> list[Source]:
     """The `limit` best passages for `question` in `language`, plus up to
     `config.sibling_hits` Azerbaijani versions of top hits, numbered from 1."""
+    by_keyword = await _keyword_ranks(session, dataset_id, question, config.per_language)
     ranked = [
         *await _dense_ranks(session, dataset_id, vector, config.per_language),
-        *await _keyword_ranks(session, dataset_id, question, config.per_language),
+        *by_keyword,
     ]
     scores: dict[UUID, float] = defaultdict(float)
     native: set[UUID] = set()
@@ -121,10 +125,15 @@ async def hybrid(
             native.add(passage_id)
     # Each language has its own first place; on a tie, the question's language goes first.
     candidates = sorted(scores, key=lambda id_: (scores[id_], id_ in native), reverse=True)
-    candidates = candidates[: limit * 4]
+    places = min(config.reserved_keyword_hits, limit // 2)
+    reserved = [
+        id_ for id_, found_in, rank in by_keyword if found_in == language and rank <= places
+    ]
+    candidates = list(dict.fromkeys([*candidates[: limit * 4], *reserved]))
     rows = await _load(session, candidates)
     chosen = _distinct([rows[id_] for id_ in candidates if id_ in rows], scores, language)
-    chosen = chosen[:limit]
+    kept_texts = {same_text(rows[id_][0].display_text) for id_ in reserved if id_ in rows}
+    chosen = _with_reserved(chosen, kept_texts, limit, len(query_terms(question)) <= LOOKUP_TERMS)
     chosen = await _with_siblings(session, dataset_id, chosen, config.sibling_hits)
     return [
         as_source(passage, page, number, score)
@@ -242,6 +251,21 @@ def _distinct(
         passage, page = next(((p, pg) for p, pg in copies if pg.language == language), copies[0])
         chosen.append((passage, page, best))
     return sorted(chosen, key=lambda item: (item[2], item[1].language == language), reverse=True)
+
+
+def _with_reserved(
+    ranked: list[tuple[Passage, Page, float]], texts: set[str], limit: int, lookup: bool
+) -> list[tuple[Passage, Page, float]]:
+    """The top `limit`, in which the passages with `texts` always have a place; they come
+    first in a short `lookup`. Fusion rewards what both searches find, and two words such as
+    "SWIFT kodu" say too little for the dense one: it ranks the bank's details below 400th."""
+    reserved = [item for item in ranked if same_text(item[0].display_text) in texts]
+    others = [item for item in ranked if same_text(item[0].display_text) not in texts]
+    others = others[: limit - len(reserved)]
+    if lookup:
+        return [*reserved, *others]
+    order = {item[0].id: index for index, item in enumerate(ranked)}
+    return sorted([*reserved, *others], key=lambda item: order[item[0].id])
 
 
 def azerbaijani_url(url: str) -> str | None:

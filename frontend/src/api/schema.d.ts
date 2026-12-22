@@ -564,7 +564,8 @@ export interface components {
         /**
          * Place
          * @description One spot with a branch, ATM or terminal, as the bank lists it. `count` is how many of
-         *     them stand there; `passage_id` is the saved entry.
+         *     them stand there; `passage_id` is the saved entry. `hours_note` says when the bank's
+         *     language versions give different hours.
          */
         Place: {
             /**
@@ -584,6 +585,8 @@ export interface components {
             features: string[];
             /** Opening Hours */
             opening_hours: string[];
+            /** Hours Note */
+            hours_note?: string | null;
             /** Phones */
             phones: string[];
             /** Latitude */

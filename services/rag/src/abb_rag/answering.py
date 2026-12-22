@@ -81,6 +81,9 @@ from abb_rag.places import (
     point_entries,
     snapshot_points,
 )
+from abb_rag.places import (
+    words as place_words,
+)
 from abb_rag.prompts import (
     ANSWER_PROMPT,
     COMPARISON_PROMPT,
@@ -119,6 +122,11 @@ _PRICE = re.compile(
 )
 _WHERE = re.compile(
     r"\b(where|near|nearest|closest|address|hara|yaxın|yaxin|ünvan|unvan|где|ближайш|рядом|адрес)"
+)
+_NEAR_ME = re.compile(
+    r"\b(?:near(?:est|by|er)?|clos(?:e|est|er)|next|around)\b[^.?!]*\b(?:me|my location|here)\b"
+    r"|\b(?:mənə|mene)\b[^.?!]*\b(?:yaxın|yaxin)|\b(?:yaxınlığımda|yaxinligimda|yanımda)"
+    r"|\b(?:ближайш|ближе|рядом|недалеко|возле|около)\w*\b[^.?!]*\b(?:мне|мной|меня)\b"
 )
 _AZ_ENDINGS = re.compile(r"(?:n?[ıiuü]n?|n?d[aə]n?|y?l[aə]|l[aə]r|d[ıiuü]r|y?[aə]|s[ıiuü])*")
 # What the model is told when it calls a tool with arguments that cannot be used.
@@ -437,6 +445,8 @@ class _Answer:
         kind = kind if kind in ("atm", "payment_terminal") else "branch"
         asked = [Feature(f) for f in _strings(arguments.get("features")) if f in set(Feature)]
         named = str(arguments.get("area") or "").strip()[:MAX_AREA]
+        if _asks_near_me(self.request.question) and not self._names_area(named):
+            named = ""  # an area of an earlier question; this one is about the user
         location = self.request.location
         use_location = location is not None and (bool(arguments.get("near_me")) or not named)
         # What was looked for, never where the user is.
@@ -469,7 +479,7 @@ class _Answer:
                 session,
                 self.request.dataset_id,
                 [spot.points[0].point_id for spot in found],
-                (self.language, MAIN_LANGUAGE),
+                self.language,
             )
         none_inside = (
             area is not None
@@ -500,7 +510,8 @@ class _Answer:
                     distance_m=round(spot.distance),
                     count=len(spot.points),
                     features=[FEATURE_NAMES[self.language][f] for f in spot.features],
-                    opening_hours=list(entry.point.opening_hours),
+                    opening_hours=entry.hours,
+                    hours_note=entry.hours_note,
                     phones=list(entry.point.phones),
                     latitude=spot.points[0].position.latitude,
                     longitude=spot.points[0].position.longitude,
@@ -510,6 +521,16 @@ class _Answer:
         )
         yield self._done(
             reply_type=ReplyType.PLACES, cited=[source.passage_id for source in self.sources]
+        )
+
+    def _names_area(self, area: str) -> bool:
+        """Whether the question itself names the area, and not only an earlier one."""
+        asked = place_words(self.request.question)
+        return any(
+            word.startswith(part) or part.startswith(word)
+            for part in place_words(area)
+            for word in asked
+            if len(word) > 3
         )
 
     async def _compare_named(
@@ -737,6 +758,10 @@ def _asks_price(question: str) -> bool:
     does a safe box cost there?"."""
     text = question.casefold()
     return _PRICE.search(text) is not None and _WHERE.search(text) is None
+
+
+def _asks_near_me(question: str) -> bool:
+    return _NEAR_ME.search(question.casefold()) is not None
 
 
 def _chooses(question: str) -> bool:
