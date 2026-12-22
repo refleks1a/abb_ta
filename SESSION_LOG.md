@@ -2,6 +2,16 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Review of Day 4, checkpoint 2: 11 fixes, two of them serious
+
+- **Resume here.** Day 4, checkpoint 3 (location), as in the entry below.
+- **Work completed.** The fixes listed in the decision log entry "Review of Day 4, checkpoint 2". Tests: 210 (15 new). Four conversations were added to the evaluation, and two labels gained a second passage that states the same fact.
+- **Results.** 25 people asking at once: none failed. The real model gave 180 of 180 expected replies over 3 runs, on cases that were tuned on.
+- **Failures and recovery.** The two serious problems, connections held while streaming and Unicode line separators, date from Day 3. The Day 3 review asked one question at a time and did not meet them.
+- **Open items.**
+  - One comparison cell in 460 cited the wrong passage of the right card (Day 5 measures this).
+  - The test questions in the local database are unchanged: 17, waiting for the user's decision.
+
 ## 2026-12-22 — Day 4, checkpoint 2 done: follow-ups, "which card?", and card comparisons
 
 - **Resume here.** Day 4, checkpoint 3 (location): add `find_service_points` to the tools in `prompts.py` and `answering.py`, answering from `rag.service_points`. The design is in the roadmap's Day 4 and the architecture record. Then run the roadmap's Day 4 acceptance check. Snapshot `87e0ee80…` is still the one in use.

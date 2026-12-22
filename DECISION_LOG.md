@@ -490,14 +490,14 @@ These entries record choices made before implementation. The checks in the last 
     - options must be products named somewhere, and the sentence itself is fixed text;
     - after `list_cards` the model answers; before, it usually made a needless second search (3.6 s instead of 1.9 s).
   - **Reply language:** stated to the model in every message. After a search in Azerbaijani it sometimes went on in Azerbaijani. Card names are left out when the language is worked out: "Qarabağ" made English questions look Azerbaijani.
-  - **Comparisons:** each card's evidence is gathered separately. The model writes one JSON object per line, so rows appear as they are written. A cell that cites no source of its own card, or only says "not stated", shows the fixed "Not found in the uploaded data".
+  - **Comparisons:** each card's evidence is gathered separately. The model writes the table as JSON, and each row appears as soon as it is written (held to a schema since the review below). A cell that cites no source of its own card, or only says "not stated", shows the fixed "Not found in the uploaded data".
   - **History:** only turns that got a reply, and never a declined one. A stopped or failed question may not have been screened, and flagged text must not reach the model through the history.
   - **Outcome:** "Asked which product" is counted apart from "not found". It takes color slot 6 (green, `#008a17` light, `#0aac23` dark); the validator passed all six in both modes.
 - **Results** —
   - **`scripts/check_answers.py`** (22 dev cases and 17 conversations, 52 replies a run): 156 of 156 on the committed code, over 3 runs. The run before it gave 154: one missed fact, and one question about the weather answered with a fact about the card discussed before, which a prompt line fixed (12 of 12 since). These cases were tuned on; the holdout run is on Day 6.
   - **Time to first words, median:** answered at once 1.3 s, asked which product 1.4 s, listed cards 2.0 s, compared cards 2.5 s, searched again 2.7 s, picker comparison 1.2 s. About three in four replies are answered at once.
   - **Tokens:** about 3,200 in and 80 out per reply, roughly $0.0004.
-  - **Known variance:** a comparison of a single attribute was answered in prose instead of a table in 3 of 30 runs, correctly and with citations. Two comparison lines in about 40 tables were not valid rows and were skipped, with a warning in the log.
+  - **Known variance:** a comparison of a single attribute was answered in prose instead of a table in 3 of 30 runs, correctly and with citations.
 - **Practice to keep or change** —
   - Check in the browser as well as by script. The script skipped tables in its language check, and the browser showed an English comparison written in Russian.
   - When a rule must always hold, decide it in code and leave the model the judgement.
@@ -505,6 +505,33 @@ These entries record choices made before implementation. The checks in the last 
 - **Follow-up** —
   - **Day 5:** compare with reasoning on, through the Responses API.
   - **The site contradicts itself:** some summaries say a grace period of "60 months" where the tariffs say 60 days. A comparison then shows both values, each cited.
+
+## 2026-12-22 — Review of Day 4, checkpoint 2: failure cases, load, and lost rows
+
+- **Context and evidence** — Before checkpoint 3, checkpoint 2 was reviewed like Day 3: the code read critically, then failure cases run against a separate copy of the services, so no test question was stored. The checks covered:
+  - 17 conversations at once: place names, typed answers to "which card?", prompt injection, a card that does not exist, five cards, a flagged question, 2,000 characters of card numbers;
+  - 25 people with a follow-up each, Stop in the middle of a table, and 80 comparisons read cell by cell.
+- **Decision or observation** —
+  - **Fixed, serious:**
+    - **ten answers at once blocked every other one.** Each request kept its database connection while its answer streamed, and needed more to search. With 17 conversations at once, most answers failed after 30 s. This dates from Day 3; the second search of a follow-up made it easier to reach. The connection is now returned before streaming, and a test holds that;
+    - **passages with a Unicode line separator broke the answer.** 13 passages (cash loan, Western Union, deposit safe box) hold one, and the API's reader took it for the end of the event, so every question that retrieved one failed. Also from Day 3. The separators are now escaped in the stream.
+  - **Fixed:**
+    - about 1% of comparison rows were malformed JSON and disappeared without a word. The model now writes to a JSON schema with a field per card;
+    - five cards could not be compared: the limit of four dropped one silently, and every row was then refused. The limit is five, the number of ABB's credit cards, and more are refused openly;
+    - English questions with an Azerbaijani place or person ("the Nərimanov branch") were answered in Azerbaijani;
+    - a question whose card numbers were replaced by longer markers could pass 2,000 characters and fail;
+    - "which has the lower rate?" after a comparison was met with "which card do you mean?";
+    - "maximum" counted as naming TamKart Max;
+    - a database outage in the middle of an answer now gives its reason;
+    - a reply cut off at the token limit is logged, and the limit is 2,500 tokens instead of 1,500;
+    - the operator's table shows which products were offered.
+  - **Held up:** injected options and instructions are refused; a declined question never enters the history; a stopped table keeps its rows; "the second one" and "both" are understood; unknown and repeated cards are refused; migration 0004 goes down and up.
+- **Results** —
+  - **Load:** 25 people, 50 questions, none failed, median 2.5 s.
+  - **Comparisons:** no lost row in 740. Of 460 cells checked, one cited another passage of the right card than the one holding its number.
+  - **Answers:** 180 of 180 expected replies on the committed code, over 3 runs of the 22 dev cases and 21 conversations. The runs during the review gave 176 to 178, each miss traced: some were the model, some the labels or the language check. These cases were tuned on.
+- **Practice to keep or change** — Test with several people at once: every earlier check asked one question at a time or stayed under the pool's size. Look at what a parser drops, not only at what it returns.
+- **Follow-up** — Day 5: count cells whose number is not in the cited passage as part of citation accuracy. Day 6: repeat the load check on the hosted app.
 
 ## Entry template
 
