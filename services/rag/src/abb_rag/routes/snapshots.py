@@ -1,14 +1,21 @@
 """Snapshots: list, upload (which starts indexing), and status while indexing."""
 
 import asyncio
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from abb_contracts.snapshots import SnapshotList, SnapshotSource, SnapshotStatus, SnapshotSummary
+from abb_contracts.snapshots import (
+    CardList,
+    SnapshotList,
+    SnapshotSource,
+    SnapshotStatus,
+    SnapshotSummary,
+)
+from abb_rag.cards import load_catalog
 from abb_rag.db import SessionDep
 from abb_rag.embeddings import Embedder
 from abb_rag.ingestion import (
@@ -110,6 +117,17 @@ async def get_snapshot(dataset_id: UUID, session: SessionDep) -> SnapshotSummary
     if dataset is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such snapshot.")
     return summary(dataset)
+
+
+@router.get("/snapshots/{dataset_id}/cards")
+async def list_cards(
+    dataset_id: UUID, session: SessionDep, language: Literal["az", "en", "ru"] = "en"
+) -> CardList:
+    """The snapshot's personal cards, named as in `language`, for the comparison pickers."""
+    if await session.get(Dataset, dataset_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such snapshot.")
+    catalog = await load_catalog(session, dataset_id)
+    return CardList(cards=[card.summary(language) for card in catalog.cards])
 
 
 async def default_dataset(session: AsyncSession) -> Dataset | None:

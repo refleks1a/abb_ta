@@ -20,12 +20,27 @@ from typing import Any
 from uuid import UUID
 
 import anyio
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from abb_api.models import Message
 from abb_api.rag_client import AnswerStream, RagUnavailableError
-from abb_contracts.chat import DeltaEvent, DoneEvent, ErrorEvent, MessageEvent, encode_event
+from abb_contracts.chat import (
+    MAX_TURN_ANSWER,
+    MAX_TURNS,
+    AnswerStage,
+    Comparison,
+    ComparisonEvent,
+    DeltaEvent,
+    DoneEvent,
+    ErrorEvent,
+    Guardrail,
+    MessageEvent,
+    PastTurn,
+    RowEvent,
+    StatusEvent,
+    encode_event,
+)
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +54,41 @@ def safety_identifier(conversation_id: UUID) -> str:
     misuse is attributed to that one asker. It names the conversation until accounts exist
     (Day 4b), then the account."""
     return hashlib.sha256(f"abb-assistant:{conversation_id}".encode()).hexdigest()[:32]
+
+
+async def recent_turns(session: AsyncSession, conversation_id: UUID) -> list[PastTurn]:
+    """The conversation's last turns, oldest first, as context for its next question.
+
+    Only turns with a reply count, and never a declined one: a question without a reply may
+    have been stopped or failed before it was screened, and flagged text must not reach the
+    answer model through the history."""
+    query = (
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.status != "streaming",
+            Message.answer != "",
+            Message.guardrail.is_distinct_from(Guardrail.MODERATION),
+        )
+        .order_by(Message.asked_at.desc(), Message.id.desc())
+        .limit(MAX_TURNS)
+    )
+    turns = list((await session.scalars(query)).all())
+    return [
+        PastTurn(question=turn.question, answer=turn.answer[:MAX_TURN_ANSWER], options=turn.options)
+        for turn in reversed(turns)
+    ]
+
+
+def comparison_text(comparison: Comparison) -> str:
+    """A comparison as plain text: one line per attribute, for the history and the table of
+    recent questions."""
+    names = [card.name for card in comparison.cards]
+    return "\n".join(
+        f"{row.attribute}: "
+        + "; ".join(f"{name}: {cell.text}" for name, cell in zip(names, row.cells, strict=False))
+        for row in comparison.rows
+    )
 
 
 class AnswerRecorder:
@@ -57,6 +107,8 @@ class AnswerRecorder:
         self.asked_at = asked_at
         self._started = time.perf_counter()
         self.parts: list[str] = []
+        self.columns: ComparisonEvent | None = None
+        self.rows: list[RowEvent] = []
         self.done: DoneEvent | None = None
         self.error: str | None = None
         self.first_event_at: datetime | None = None
@@ -75,6 +127,14 @@ class AnswerRecorder:
         if isinstance(event, DeltaEvent):
             self.first_token_at = self.first_token_at or now
             self.parts.append(event.text)
+        elif isinstance(event, StatusEvent) and event.stage != AnswerStage.WRITING:
+            # The model turned to a tool: what it wrote before is not part of the reply.
+            self.parts, self.first_token_at = [], None
+        elif isinstance(event, ComparisonEvent):
+            self.columns, self.rows = event, []
+        elif isinstance(event, RowEvent):
+            self.first_token_at = self.first_token_at or now
+            self.rows.append(event)
         elif isinstance(event, DoneEvent):
             self.done = event
         elif isinstance(event, ErrorEvent):
@@ -83,12 +143,19 @@ class AnswerRecorder:
     def fail(self, reason: str) -> None:
         self.error = reason
 
+    @property
+    def comparison(self) -> Comparison | None:
+        if self.columns is None or not self.rows:
+            return None
+        return Comparison(cards=self.columns.cards, rows=self.rows)
+
     async def record(self) -> None:
         """Store the outcome once; later calls do nothing."""
         if self._recorded:
             return
         self._recorded = True
-        done = self.done
+        done, comparison = self.done, self.comparison
+        text = comparison_text(comparison) if comparison else "".join(self.parts)
         timings: dict[str, Any] = {"total_ms": round((time.perf_counter() - self._started) * 1000)}
         if self.first_token_at:
             timings["first_text_ms"] = round(
@@ -96,7 +163,8 @@ class AnswerRecorder:
             )
         values: dict[str, Any] = {
             "status": self.status,
-            "answer": "".join(self.parts),
+            "answer": text,
+            "comparison": comparison.model_dump(mode="json") if comparison else None,
             "first_event_at": self.first_event_at,
             "first_token_at": self.first_token_at,
             "completed_at": datetime.now(UTC),
@@ -106,13 +174,19 @@ class AnswerRecorder:
             # A guardrail replaced the reply: store what was shown, and keep the model's text.
             values |= {
                 "answer": done.replacement,
-                "model_answer": "".join(self.parts) or None,
+                "model_answer": text or None,
+                "comparison": None,
                 "guardrail": done.guardrail,
             }
         if done is not None:
             timings["rag"] = done.timings.model_dump()
             timings["prompt_version"] = done.prompt_version
+            if done.steps:
+                timings["steps"] = [step.model_dump() for step in done.steps]
             values |= {
+                "reply_type": done.reply_type,
+                "options": done.options,
+                "resolved_query": done.resolved_query,
                 "cited_passage_ids": done.cited_passage_ids,
                 "answer_found": done.answer_found,
                 "model": done.model,
@@ -135,7 +209,8 @@ class AnswerRecorder:
                     "answer_found": done.answer_found if done else None,
                     "model": done.model if done else None,
                     "guardrail": done.guardrail if done else None,
-                    **{key: value for key, value in timings.items() if key != "rag"},
+                    "reply_type": done.reply_type if done else None,
+                    **{key: value for key, value in timings.items() if key not in ("rag", "steps")},
                 }
             },
         )

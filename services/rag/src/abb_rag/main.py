@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from abb_rag import __version__, logs
-from abb_rag.answering import AnswerModel, OpenAIAnswerModel
+from abb_rag.answer_model import AnswerModel, OpenAIAnswerModel
 from abb_rag.config import Settings, get_settings
 from abb_rag.db import create_engine, create_sessionmaker
 from abb_rag.embeddings import Embedder, OpenAIEmbedder
@@ -91,4 +91,5 @@ def _openai_answer_model(settings: Settings) -> AnswerModel | None:
         settings.openai_api_key.get_secret_value(),
         settings.answer_model,
         settings.answer_max_output_tokens,
+        settings.answer_reasoning_effort or None,
     )

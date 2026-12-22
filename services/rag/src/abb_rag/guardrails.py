@@ -2,7 +2,8 @@
 cite no source with a fixed sentence in the reply's language.
 
 The fixed sentences are written here, not by the model, so an unsupported answer can never
-reach the reader as fact.
+reach the reader as fact. That includes every reply that is not checked for citations: the
+question "which card?" and a comparison cell without a source.
 """
 
 import logging
@@ -28,6 +29,13 @@ _AZERBAIJANI_WORDS = frozenset(
         "gosterin sadalayin olar lazimdir zehmet"
     ).split()
 )
+# Common English words that Azerbaijani typed without its letters never uses.
+_ENGLISH_WORDS = frozenset(
+    (
+        "the what which who when where why how does do did are can could should would i my me "
+        "you your it its and or of for with from about compare list show tell give much many"
+    ).split()
+)
 _WORDS = re.compile(r"[^\W\d_]+")
 
 NOT_FOUND: dict[Language, str] = {
@@ -45,21 +53,48 @@ DECLINED: dict[Language, str] = {
     "ru": "С этим я помочь не могу. Я отвечаю на вопросы о продуктах и услугах банка ABB.",
 }
 
+# A comparison cell whose card's sources state no value for the attribute.
+NOT_STATED: dict[Language, str] = {
+    "az": "Yüklənmiş məlumatlarda tapılmadı",
+    "en": "Not found in the uploaded data",
+    "ru": "Не найдено в загруженных данных",
+}
 
-def language_of(text: str) -> Language:
-    """Azerbaijani, English or Russian, by script. A quarter or more Cyrillic letters is
-    Russian (Russian text often names products in Latin letters, and the others rarely use
-    Cyrillic at all); any letter or common word only Azerbaijani uses is Azerbaijani;
-    anything else English."""
+WHICH_CARD: dict[Language, str] = {
+    "az": "Hansı kartı nəzərdə tutursunuz?",
+    "en": "Which card do you mean?",
+    "ru": "Какую карту вы имеете в виду?",
+}
+
+WHICH_PRODUCT: dict[Language, str] = {
+    "az": "Hansı məhsulu nəzərdə tutursunuz?",
+    "en": "Which product do you mean?",
+    "ru": "Какой продукт вы имеете в виду?",
+}
+
+
+def shown_language(text: str) -> Language | None:
+    """Azerbaijani, English or Russian, when the text shows which. A quarter or more
+    Cyrillic letters is Russian (Russian text often names products in Latin letters, and the
+    others rarely use Cyrillic at all); any letter or common word only Azerbaijani uses is
+    Azerbaijani; common English words are English."""
     cyrillic = sum("а" <= char.lower() <= "я" or char in "ёЁ" for char in text)
     latin = sum((char.isascii() and char.isalpha()) or char in _AZERBAIJANI for char in text)
     if cyrillic and cyrillic * 4 >= cyrillic + latin:
         return "ru"
     if any(char in _AZERBAIJANI for char in text):
         return "az"
-    if any(word in _AZERBAIJANI_WORDS for word in _WORDS.findall(text.lower())):
+    words = _WORDS.findall(text.lower())
+    if any(word in _AZERBAIJANI_WORDS for word in words):
         return "az"
-    return "en"
+    if any(word in _ENGLISH_WORDS for word in words):
+        return "en"
+    return None
+
+
+def language_of(text: str) -> Language:
+    """The language the text shows, or English when nothing does."""
+    return shown_language(text) or "en"
 
 
 class ModerationError(Exception):

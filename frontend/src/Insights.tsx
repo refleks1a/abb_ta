@@ -26,7 +26,7 @@ const RECHECK_MS = 1500
 const RECHECKS = 20
 
 /** Drawn outcomes in stack order (bottom first), which is also their color-slot order. */
-const SERIES = (['answered', 'not_found', 'stopped', 'failed', 'declined'] as const).map((key) => ({
+const SERIES = (['answered', 'not_found', 'stopped', 'failed', 'declined', 'clarified'] as const).map((key) => ({
   key,
   label: OUTCOMES[key].label,
   color: OUTCOMES[key].color ?? undefined,
@@ -83,7 +83,7 @@ export function Insights({ version }: { version: number }) {
   if (result.error) return <p className="error">{result.error}</p>
   if (!result.stats) return <p className="muted">Loading interactions…</p>
   const { totals } = result.stats
-  const answered = totals.completed - totals.not_found - totals.declined
+  const answered = answeredCount(totals)
   return (
     <div className="insights">
       <dl className="tiles">
@@ -306,11 +306,12 @@ function toRows(stats: InteractionStats): Row[] {
   const label = stats.bucket === 'day' ? DAY : DAY_HOUR
   return stats.buckets.map((bucket) => {
     const values: Record<SeriesKey, number> = {
-      answered: bucket.completed - bucket.not_found - bucket.declined,
+      answered: answeredCount(bucket),
       not_found: bucket.not_found,
       stopped: bucket.interrupted,
       failed: bucket.failed,
       declined: bucket.declined,
+      clarified: bucket.clarified,
     }
     const top = [...SERIES].reverse().find((series) => values[series.key] > 0)?.key ?? null
     const start = new Date(bucket.start)
@@ -323,6 +324,11 @@ function toRows(stats: InteractionStats): Row[] {
       top,
     }
   })
+}
+
+/** Completed replies that are none of the other completed outcomes. */
+function answeredCount(counts: InteractionStats['totals']): number {
+  return counts.completed - counts.not_found - counts.declined - counts.clarified
 }
 
 function percent(part: number, whole: number): string {

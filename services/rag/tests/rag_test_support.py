@@ -77,6 +77,62 @@ def export_payload(nonce: str, fee: str = "Kredit üzrə - 2,5% (min. 2 AZN)") -
     return export.model_dump_json().encode()
 
 
+def cards_payload(nonce: str) -> bytes:
+    """Two credit cards in Azerbaijani and English. Only Gold's pages state a cashback, and
+    the commission is only on the Azerbaijani pages."""
+
+    def page(slug: str, title: str, language: str, *tables: list[tuple[str, str]]) -> Page:
+        prefix = "" if language == "az" else f"/{language}"
+        url = f"https://abb-bank.az{prefix}/ferdi/kartlar/{slug}"
+        tariffs = "Tariflər" if language == "az" else "Tariffs"
+        blocks: list[Any] = []
+        for number, table in enumerate(tables):
+            if number:
+                blocks.append(HeadingBlock(level=2, text=tariffs))
+            items = [Term(label=label, value=value) for label, value in table]
+            blocks.append(TermsBlock(caption=tariffs if number else None, items=items))
+        return Page(
+            url=url,
+            canonical_url=url,
+            title=title,
+            language=language,
+            collected_at=NOW,
+            content_hash=f"sha256:{nonce}{slug}{language}",
+            extraction=Extraction.CMS,
+            blocks=blocks,
+        )
+
+    gold, platinum = "kredit-kartlari/tamkart-visa-gold", "kredit-kartlari/tamkart-visa-platinum"
+    pages = [
+        page("kredit-kartlari", f"Kredit kartları {nonce}", "az", [("Kartlar", "Gold, Platinum")]),
+        page(
+            gold,
+            "TamKart Gold Kredit",
+            "az",
+            [("Xidmət haqqı", "30 AZN"), ("Keşbek", "5%-dək")],
+            [("Komissiya", "2,5% (min. 2 AZN)")],
+        ),
+        page(gold, "TamKart Gold Credit", "en", [("Service fee", "30 AZN"), ("Cashback", "5%")]),
+        page(
+            platinum,
+            "TamKart Platinum Kredit",
+            "az",
+            [("Xidmət haqqı", "100 AZN")],
+            [("Komissiya", "2,5% (min. 2 AZN), Platinum")],
+        ),
+        page(platinum, "TamKart Platinum Credit", "en", [("Service fee", "100 AZN")]),
+    ]
+    export = DatasetExport(
+        source="https://abb-bank.az",
+        scraper_version="test",
+        generated_at=NOW,
+        pages=pages,
+        service_points=[],
+        crawl=CrawlSummary.of(NOW, NOW, [], []),
+    )
+    return export.model_dump_json().encode()
+
+
 def upload(client: TestClient, payload: bytes) -> tuple[int, dict[str, Any]]:
     response = client.post(
         "/v1/snapshots",

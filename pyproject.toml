@@ -46,6 +46,8 @@ allowed-confusables = ["ı", "–"]
 "services/rag/src/abb_rag/guardrails.py" = ["RUF001", "SIM905"]
 "services/rag/src/abb_rag/lexical.py" = ["RUF001", "SIM905"]
 "services/rag/tests/test_lexical.py" = ["RUF001"]
+"services/rag/src/abb_rag/comparison.py" = ["RUF001"]
+"services/rag/tests/test_cards.py" = ["RUF001"]
 "services/rag/tests/test_answer_integration.py" = ["RUF001"]
 "services/rag/tests/test_answering.py" = ["RUF001"]
 

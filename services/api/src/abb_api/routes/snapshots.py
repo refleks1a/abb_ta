@@ -2,12 +2,19 @@
 
 import logging
 from collections.abc import Awaitable
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
-from abb_contracts.snapshots import SearchRequest, SearchResponse, SnapshotList, SnapshotSummary
+from abb_contracts.snapshots import (
+    CardList,
+    SearchRequest,
+    SearchResponse,
+    SnapshotList,
+    SnapshotSummary,
+)
 
 log = logging.getLogger(__name__)
 
@@ -57,6 +64,14 @@ async def upload_snapshot(
 async def get_snapshot(dataset_id: UUID, rag: RagClientDep) -> SnapshotSummary:
     """One snapshot, with indexing progress while it is being built."""
     return await forward(rag.get_snapshot(dataset_id))
+
+
+@router.get("/snapshots/{dataset_id}/cards")
+async def list_cards(
+    dataset_id: UUID, rag: RagClientDep, language: Literal["az", "en", "ru"] = "en"
+) -> CardList:
+    """The personal cards a snapshot describes, for the comparison pickers."""
+    return await forward(rag.list_cards(dataset_id, language))
 
 
 @router.post("/search")

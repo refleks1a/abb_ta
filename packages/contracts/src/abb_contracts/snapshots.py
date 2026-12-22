@@ -48,6 +48,24 @@ class SnapshotList(Contract):
     default_dataset_id: UUID | None
 
 
+class CardType(StrEnum):
+    CREDIT = "credit"
+    DEBIT = "debit"
+
+
+class CardSummary(Contract):
+    """A personal card with its own page in the snapshot. `card_id` is that page's place in
+    the site ("kredit-kartlari/tamkart-max"), the same in every language and snapshot."""
+
+    card_id: str
+    name: str
+    card_type: CardType
+
+
+class CardList(Contract):
+    cards: list[CardSummary]
+
+
 class PassageType(StrEnum):
     PROSE = "prose"
     FAQ = "faq"

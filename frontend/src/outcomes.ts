@@ -2,7 +2,7 @@ import type { Outcome } from './api/client'
 
 /**
  * What became of a question, as the chart, its legend and the table name it. Colors are the
- * categorical slots 1–5 in their fixed order, so a color always means the same outcome.
+ * categorical slots 1–6 in their fixed order, so a color always means the same outcome.
  * Questions still being answered have no color: they are counted, never drawn.
  */
 export const OUTCOMES: Record<Outcome, { label: string; color: string | null }> = {
@@ -11,5 +11,6 @@ export const OUTCOMES: Record<Outcome, { label: string; color: string | null }> 
   stopped: { label: 'Stopped by the user', color: 'var(--series-3)' },
   failed: { label: 'Failed', color: 'var(--series-4)' },
   declined: { label: 'Declined by the content check', color: 'var(--series-5)' },
+  clarified: { label: 'Asked which product', color: 'var(--series-6)' },
   in_progress: { label: 'In progress', color: null },
 }

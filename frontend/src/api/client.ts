@@ -14,6 +14,10 @@ export type Guardrail = components['schemas']['Guardrail']
 export type Redaction = components['schemas']['Redaction']
 export type Outcome = components['schemas']['Outcome']
 export type RecentQuestion = components['schemas']['RecentQuestion']
+export type ComparedCard = components['schemas']['ComparedCard']
+export type ComparisonRow = components['schemas']['RowEvent']
+export type CardSummary = components['schemas']['CardSummary']
+export type CardList = components['schemas']['CardList']
 export type RecentQuestions = components['schemas']['RecentQuestions']
 
 /** Events of an answer stream, by SSE event name (see `abb_contracts.chat`). */
@@ -22,6 +26,8 @@ export type AnswerEvents = {
   status: components['schemas']['StatusEvent']
   sources: components['schemas']['SourcesEvent']
   delta: components['schemas']['DeltaEvent']
+  comparison: components['schemas']['ComparisonEvent']
+  row: components['schemas']['RowEvent']
   done: components['schemas']['DoneEvent']
   error: components['schemas']['ErrorEvent']
 }
@@ -65,6 +71,10 @@ export const fetchSnapshots = () => request<SnapshotList>('/api/snapshots')
 export const fetchSnapshot = (datasetId: string) =>
   request<SnapshotSummary>(`/api/snapshots/${datasetId}`)
 
+/** The personal cards a snapshot describes, for the comparison pickers. */
+export const fetchCards = (datasetId: string) =>
+  request<CardList>(`/api/snapshots/${datasetId}/cards`)
+
 /** Send the gzip bytes kept in local storage; the server indexes them in the background. */
 export const uploadSnapshot = (gzipBytes: Uint8Array) =>
   request<SnapshotSummary>(
@@ -99,17 +109,19 @@ export const createConversation = (datasetId: string) =>
  * Ask a question and read the answer as server-sent events, calling a handler per event.
  * Resolves when the stream ends; aborting `signal` stops it (the server records the answer
  * as interrupted). A refusal before streaming throws `ApiError` with the server's reason.
+ * `compare` holds the IDs of cards to compare directly.
  */
 export async function askQuestion(
   conversationId: string,
   question: string,
   handlers: AnswerHandlers,
   signal: AbortSignal,
+  compare?: string[],
 ): Promise<void> {
   const path = `/api/conversations/${conversationId}/messages`
   const response = await fetch(path, {
     method: 'POST',
-    body: JSON.stringify({ question }),
+    body: JSON.stringify({ question, compare: compare ?? null }),
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     signal,
   })

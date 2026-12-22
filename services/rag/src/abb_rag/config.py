@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     answer_model: str = Field(
         default="gpt-6-luna", description="OpenAI chat model that writes answers"
     )
+    answer_reasoning_effort: str | None = Field(
+        default="none",
+        description="Reasoning effort of the answer model. gpt-6-luna allows only `none` with "
+        "tools; empty leaves the setting out, for models without it",
+    )
     answer_passages: int = Field(default=8, ge=1, le=20, description="Passages sent per answer")
     search_candidates_per_language: int = Field(
         default=40, ge=1, le=100, description="Dense and keyword candidates per language"
@@ -35,8 +40,15 @@ class Settings(BaseSettings):
         le=8,
         description="Top non-Azerbaijani hits whose Azerbaijani version joins the results",
     )
+    answer_followup_passages: int = Field(
+        default=4,
+        ge=0,
+        le=20,
+        description="Extra passages for a follow-up, found by its question joined to the "
+        "earlier ones",
+    )
     answer_max_output_tokens: int = Field(
-        default=1000, description="Cap on answer tokens, including any reasoning tokens"
+        default=1500, description="Cap on answer tokens, including any reasoning tokens"
     )
     moderation_model: str | None = Field(
         default="omni-moderation-latest",

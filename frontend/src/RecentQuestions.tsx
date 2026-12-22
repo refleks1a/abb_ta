@@ -6,6 +6,7 @@ import {
   type RecentQuestion,
   type SavedPassage,
 } from './api/client'
+import { ComparisonTable } from './ComparisonTable'
 import { OUTCOMES } from './outcomes'
 import { SourcePanel } from './SourcePanel'
 
@@ -15,6 +16,7 @@ const FILTERS: (Outcome | 'all')[] = [
   'answered',
   'not_found',
   'declined',
+  'clarified',
   'stopped',
   'failed',
   'in_progress',
@@ -24,6 +26,7 @@ const SHORT: Record<Outcome | 'all', string> = {
   answered: 'Answered',
   not_found: 'Not found',
   declined: 'Declined',
+  clarified: 'Asked which',
   stopped: 'Stopped',
   failed: 'Failed',
   in_progress: 'In progress',
@@ -192,7 +195,16 @@ function Detail({ row, onOpen }: { row: RecentQuestion; onOpen: (passage: SavedP
   return (
     <div className="recent-detail">
       <p className="question">{row.question}</p>
-      {row.answer && <p className="answer-text">{row.answer}</p>}
+      {row.comparison ? (
+        <ComparisonTable
+          cards={row.comparison.cards}
+          rows={row.comparison.rows}
+          passages={passages ?? []}
+          onOpen={onOpen}
+        />
+      ) : (
+        row.answer && <p className="answer-text">{row.answer}</p>
+      )}
       {row.error && <p className="note error">{row.error}</p>}
       {row.redactions.length > 0 && (
         <p className="note">Sensitive numbers were removed from this question before it was saved.</p>

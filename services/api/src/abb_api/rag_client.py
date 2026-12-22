@@ -11,7 +11,13 @@ from pydantic import BaseModel, ValidationError
 from abb_contracts.base import Contract
 from abb_contracts.chat import AnswerRequest, SavedPassage, decode_event
 from abb_contracts.health import ReadinessReport
-from abb_contracts.snapshots import SearchRequest, SearchResponse, SnapshotList, SnapshotSummary
+from abb_contracts.snapshots import (
+    CardList,
+    SearchRequest,
+    SearchResponse,
+    SnapshotList,
+    SnapshotSummary,
+)
 
 UPLOAD_TIMEOUT_SECONDS = 120.0  # validating a 20 MiB export takes a few seconds
 ANSWER_READ_TIMEOUT_SECONDS = 60.0  # longest silence between two events of an answer
@@ -43,6 +49,10 @@ class RagClient:
 
     async def get_snapshot(self, dataset_id: UUID) -> SnapshotSummary:
         return await self._send("GET", f"/v1/snapshots/{dataset_id}", SnapshotSummary)
+
+    async def list_cards(self, dataset_id: UUID, language: str) -> CardList:
+        path = f"/v1/snapshots/{dataset_id}/cards"
+        return await self._send("GET", path, CardList, params={"language": language})
 
     async def upload(
         self, body: bytes, content_encoding: str | None

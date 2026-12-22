@@ -72,9 +72,14 @@ async def ready_dataset(session: AsyncSession, dataset_id: UUID, embedder: Embed
 
 
 async def nearest(
-    session: AsyncSession, dataset_id: UUID, vector: list[float], limit: int
+    session: AsyncSession,
+    dataset_id: UUID,
+    vector: list[float],
+    limit: int,
+    page_ids: Sequence[UUID] | None = None,
 ) -> list[Source]:
-    """The `limit` passages closest to `vector`, numbered from 1 in rank order."""
+    """The `limit` passages closest to `vector`, numbered from 1 in rank order; only those
+    of `page_ids` when given."""
     distance = Passage.embedding.cosine_distance(vector).label("distance")
     query = (
         select(Passage, Page, distance)
@@ -83,13 +88,11 @@ async def nearest(
         .order_by(distance)
         .limit(limit)
     )
+    if page_ids is not None:
+        query = query.where(Passage.page_id.in_(page_ids))
     rows = (await session.execute(query)).all()
     return [
-        Source(
-            **saved(passage, page).model_dump(),
-            number=number,
-            score=1.0 - float(cosine_distance),
-        )
+        as_source(passage, page, number, 1.0 - float(cosine_distance))
         for number, (passage, page, cosine_distance) in enumerate(rows, 1)
     ]
 
@@ -124,7 +127,7 @@ async def hybrid(
     chosen = chosen[:limit]
     chosen = await _with_siblings(session, dataset_id, chosen, config.sibling_hits)
     return [
-        Source(**saved(passage, page).model_dump(), number=number, score=score)
+        as_source(passage, page, number, score)
         for number, (passage, page, score) in enumerate(chosen, 1)
     ]
 
@@ -219,7 +222,8 @@ async def _load(session: AsyncSession, ids: Sequence[UUID]) -> dict[UUID, tuple[
     return {passage.id: (passage, page) for passage, page in rows}
 
 
-def _same_text(text: str) -> str:
+def same_text(text: str) -> str:
+    """What makes two passages copies of each other: their words, not spacing or case."""
     return " ".join(text.split()).casefold()
 
 
@@ -231,7 +235,7 @@ def _distinct(
     question's language is kept, at the best score of its copies."""
     groups: dict[str, list[tuple[Passage, Page]]] = {}
     for passage, page in rows:
-        groups.setdefault(_same_text(passage.display_text), []).append((passage, page))
+        groups.setdefault(same_text(passage.display_text), []).append((passage, page))
     chosen = []
     for copies in groups.values():
         best = max(scores[passage.id] for passage, _ in copies)
@@ -273,11 +277,11 @@ async def _with_siblings(
         )
     )
     present = {passage.id for passage, _, _ in chosen}
-    texts = {_same_text(passage.display_text) for passage, _, _ in chosen}
+    texts = {same_text(passage.display_text) for passage, _, _ in chosen}
     after: dict[int, tuple[Passage, Page, float]] = {}
     for passage, page in rows:
         index = wanted[(page.url, passage.position)]
-        if passage.id in present or _same_text(passage.display_text) in texts:
+        if passage.id in present or same_text(passage.display_text) in texts:
             continue
         after[index] = (passage, page, chosen[index][2])
     result: list[tuple[Passage, Page, float]] = []
@@ -297,6 +301,24 @@ async def saved_passage(session: AsyncSession, passage_id: UUID) -> SavedPassage
         )
     ).first()
     return saved(*row) if row else None
+
+
+def merged(sources: Sequence[Source], more: Sequence[Source]) -> list[Source]:
+    """`sources`, then those of `more` whose passage and text are new, numbered on."""
+    result = list(sources)
+    passages = {source.passage_id for source in result}
+    texts = {same_text(source.text) for source in result}
+    for source in more:
+        if source.passage_id in passages or same_text(source.text) in texts:
+            continue
+        passages.add(source.passage_id)
+        texts.add(same_text(source.text))
+        result.append(source.model_copy(update={"number": len(result) + 1}))
+    return result
+
+
+def as_source(passage: Passage, page: Page, number: int, score: float) -> Source:
+    return Source(**saved(passage, page).model_dump(), number=number, score=score)
 
 
 def saved(passage: Passage, page: Page) -> SavedPassage:

@@ -5,10 +5,12 @@ from uuid import uuid4
 
 import pytest
 
-from abb_contracts.chat import Source
-from abb_contracts.snapshots import PassageType
-from abb_rag.answering import build_prompt, cited_numbers
+from abb_contracts.chat import AnswerRequest, PastTurn, Source
+from abb_contracts.snapshots import CardType, PassageType
+from abb_rag.answering import reply_language
+from abb_rag.cards import Card, CardCatalog
 from abb_rag.guardrails import language_of
+from abb_rag.prompts import build_prompt, cited_numbers
 
 
 @pytest.mark.parametrize(
@@ -44,8 +46,22 @@ def test_prompt_numbers_sources_with_their_place_and_date() -> None:
         "Sources:\n\n[1] TamKart Classic > Sizin üçün vacib > Tariflər\n"
         "(language: az; collected 2026-12-20)\nKomissiya: Kredit üzrə - 2,5% (min. 2 AZN)"
     )
-    assert prompt.endswith("\n\nQuestion: Komissiya nə qədərdir?")
+    assert prompt.endswith(
+        "\nQuestion: Komissiya nə qədərdir?\nAnswer in the language of the question."
+    )
     assert "(no sources were found)" in build_prompt("?", [])
+
+
+def test_prompt_shows_earlier_turns_without_their_citation_numbers() -> None:
+    history = [
+        PastTurn(question="TamKart Gold?", answer="İllik 30 AZN [1], keşbek 5% [2, 3]."),
+        PastTurn(question="Its fee?", answer="Which card do you mean?", options=["Gold", "Max"]),
+    ]
+    prompt = build_prompt("Gold", [], history)
+    assert prompt.startswith(
+        "Conversation so far:\nUser: TamKart Gold?\nAssistant: İllik 30 AZN , keşbek 5% ."
+    )
+    assert "Assistant: Which card do you mean? (Gold / Max)\n\nSources:" in prompt
 
 
 @pytest.mark.parametrize(
@@ -62,3 +78,30 @@ def test_prompt_numbers_sources_with_their_place_and_date() -> None:
 )
 def test_language_of(text: str, language: str) -> None:
     assert language_of(text) == language
+
+
+CATALOG = CardCatalog(
+    (
+        Card("a", CardType.DEBIT, {"az": "ABB-Qarabağ FK", "en": "ABB-Qarabağ FC"}),
+        Card("b", CardType.CREDIT, {"az": "TamKart Gold Kredit", "en": "TamKart Gold Credit"}),
+    )
+)
+
+
+@pytest.mark.parametrize(
+    ("question", "earlier", "language"),
+    [
+        ("What does the Qarabağ card cost?", None, "en"),  # the ğ belongs to the name
+        ("Qarabağ kartı neçəyədir?", None, "az"),
+        ("Сколько стоит ABB-Qarabağ FC?", None, "ru"),
+        ("TamKart Gold", "Bəs onun keşbeki?", "az"),  # a name continues the conversation
+        ("TamKart Gold?", None, None),  # nothing to go by: the model decides
+        ("limit nedi", None, None),
+    ],
+)
+def test_the_reply_language_ignores_card_names(
+    question: str, earlier: str | None, language: str | None
+) -> None:
+    history = [PastTurn(question=earlier, answer="?")] if earlier else []
+    request = AnswerRequest(dataset_id=uuid4(), question=question, history=history)
+    assert reply_language(request, CATALOG) == language

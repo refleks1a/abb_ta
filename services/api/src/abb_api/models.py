@@ -75,3 +75,8 @@ class Message(Base):
     # The guardrail that changed the reply, and the model's own text when it was replaced.
     guardrail: Mapped[str | None] = mapped_column(Text)
     model_answer: Mapped[str | None] = mapped_column(Text)
+    # How the reply was given: an answer, a "which product?" question with its options, or a
+    # comparison table. Null until the reply is complete.
+    reply_type: Mapped[str | None] = mapped_column(Text)
+    options: Mapped[list[str]] = mapped_column(ARRAY(Text), default=list)
+    comparison: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))

@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
-from abb_api.chat import AnswerRecorder, relay, safety_identifier
+from abb_api.chat import AnswerRecorder, recent_turns, relay, safety_identifier
 from abb_api.db import SessionDep
 from abb_api.models import Conversation, Message
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
@@ -30,8 +30,9 @@ router = APIRouter(tags=["chat"])
 
 SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 STREAM_DESCRIPTION = (
-    "Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`…, "
-    "then `done` or `error`. Each `data` line is the JSON of the event's model."
+    "Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`… (or "
+    "`comparison` and `row`… for a table), then `done` or `error`. "
+    "Each `data` line is the JSON of the event's model."
 )
 
 
@@ -68,16 +69,18 @@ async def ask(
 ) -> StreamingResponse:
     """Ask a question. Card numbers and IBANs are removed from it first; it is then stored
     at once, the answer streams back, and its outcome (completed, interrupted or failed) is
-    stored when the stream ends."""
+    stored when the stream ends. The last turns of the conversation go with the question, so
+    a follow-up is understood; `compare` compares the picked cards directly."""
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such conversation.")
     question, redactions = redact(body.question)
+    history = await recent_turns(session, conversation.id)
     trace_id = uuid4().hex
     message = Message(
         id=uuid4(),
         conversation_id=conversation.id,
-        interaction_type="question",
+        interaction_type="comparison" if body.compare else "question",
         question=question,
         redactions=list(redactions),
         status="streaming",
@@ -95,6 +98,8 @@ async def ask(
             AnswerRequest(
                 dataset_id=conversation.dataset_id,
                 question=question,
+                history=history,
+                compare=body.compare,
                 safety_identifier=safety_identifier(conversation.id),
             ),
             trace_id,

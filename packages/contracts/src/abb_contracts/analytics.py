@@ -6,15 +6,16 @@ from typing import Literal
 from uuid import UUID
 
 from abb_contracts.base import Contract
-from abb_contracts.chat import Redaction
+from abb_contracts.chat import Comparison, Redaction
 
 Bucket = Literal["hour", "day"]
 
 
 class InteractionCounts(Contract):
     """Questions by outcome. `completed` includes `not_found` (completed answers that cited
-    no source) and `declined` (questions refused by the moderation check); `in_progress`
-    counts answers still streaming."""
+    no source), `declined` (questions refused by the moderation check) and `clarified`
+    (replies that asked which product was meant); `in_progress` counts answers still
+    streaming."""
 
     total: int
     completed: int
@@ -23,6 +24,7 @@ class InteractionCounts(Contract):
     in_progress: int
     not_found: int
     declined: int
+    clarified: int
     median_first_text_ms: float | None
 
 
@@ -44,6 +46,7 @@ class Outcome(StrEnum):
     ANSWERED = "answered"
     NOT_FOUND = "not_found"
     DECLINED = "declined"
+    CLARIFIED = "clarified"
     STOPPED = "stopped"
     FAILED = "failed"
     IN_PROGRESS = "in_progress"
@@ -60,6 +63,7 @@ class RecentQuestion(Contract):
     cited_passage_ids: list[UUID]
     redactions: list[Redaction]
     error: str | None
+    comparison: Comparison | None
 
 
 class RecentQuestions(Contract):

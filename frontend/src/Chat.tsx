@@ -2,6 +2,8 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import {
   ApiError,
   askQuestion,
+  type ComparedCard,
+  type ComparisonRow,
   createConversation,
   type ConversationSummary,
   type Guardrail,
@@ -9,9 +11,19 @@ import {
   type SavedPassage,
   type Source,
 } from './api/client'
+import { ComparePicker } from './ComparePicker'
+import { citedPassages } from './citations'
+import { ComparisonTable } from './ComparisonTable'
 import { SourcePanel } from './SourcePanel'
 
-type Stage = 'searching' | 'writing' | 'done' | 'stopped' | 'failed'
+/** What the server is doing, then how the turn ended. */
+const WORKING = {
+  searching: 'Searching the saved pages…',
+  listing: 'Listing the cards…',
+  comparing: 'Comparing the cards…',
+  writing: 'Writing…',
+} as const
+type Stage = keyof typeof WORKING | 'done' | 'stopped' | 'failed'
 
 type Turn = {
   key: number
@@ -19,6 +31,13 @@ type Turn = {
   answer: string
   stage: Stage
   sources: Source[]
+  /** The model's own query, when it searches again. */
+  query: string | null
+  /** A comparison's columns, and its rows as they arrive. */
+  cards: ComparedCard[]
+  rows: ComparisonRow[]
+  /** The products offered when the reply asks which one was meant. */
+  options: string[]
   cited: string[]
   answerFound: boolean | null
   /** What the API removed from the question before storing or sending it. */
@@ -49,7 +68,7 @@ export function Chat({
   const [open, setOpen] = useState<SavedPassage | null>(null)
   const controller = useRef<AbortController | null>(null)
   const nextKey = useRef(0)
-  const busy = turns.some((turn) => turn.stage === 'searching' || turn.stage === 'writing')
+  const busy = turns.some((turn) => turn.stage in WORKING)
 
   useEffect(() => () => controller.current?.abort(), [])
 
@@ -57,20 +76,30 @@ export function Chat({
     setTurns((all) => all.map((turn) => (turn.key === key ? { ...turn, ...change(turn) } : turn)))
   }, [])
 
-  const ask = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault()
     const text = question.trim()
-    if (!text || busy || !datasetId) return
-    const key = nextKey.current++
+    if (!text || busy) return
     setQuestion('')
+    void ask(text)
+  }
+
+  /** `compare` holds the IDs of cards to compare directly, from the pickers. */
+  const ask = async (text: string, compare?: string[]) => {
+    if (busy || !datasetId) return
+    const key = nextKey.current++
     setTurns((all) => [
       ...all,
       {
         key,
         question: text,
         answer: '',
-        stage: 'searching',
+        stage: compare ? 'comparing' : 'searching',
         sources: [],
+        query: null,
+        cards: [],
+        rows: [],
+        options: [],
         cited: [],
         answerFound: null,
         redactions: [],
@@ -89,9 +118,13 @@ export function Chat({
           // The question as stored: card numbers and IBANs are already removed.
           message: (message) =>
             update(key, () => ({ question: message.question, redactions: message.redactions ?? [] })),
-          status: ({ stage }) => update(key, () => ({ stage })),
+          // Text streamed before the model turned to a tool is not part of the reply.
+          status: ({ stage, query }) =>
+            update(key, () => (stage === 'writing' ? { stage } : { stage, query, answer: '' })),
           sources: ({ sources }) => update(key, () => ({ sources })),
           delta: ({ text: piece }) => update(key, (turn) => ({ answer: turn.answer + piece })),
+          comparison: ({ cards }) => update(key, () => ({ cards, rows: [] })),
+          row: (row) => update(key, (turn) => ({ rows: [...turn.rows, row] })),
           // A guardrail's fixed sentence replaces whatever was streamed.
           done: (done) =>
             update(key, (turn) => ({
@@ -100,10 +133,13 @@ export function Chat({
               answerFound: done.answer_found,
               guardrail: done.guardrail ?? null,
               answer: done.replacement ?? turn.answer,
+              cards: done.replacement ? [] : turn.cards,
+              options: done.options ?? [],
             })),
           error: ({ message }) => update(key, () => ({ stage: 'failed', error: message })),
         },
         abort.signal,
+        compare,
       )
       // A stream that closes without `done` or `error` did not finish.
       update(key, (turn) =>
@@ -133,14 +169,28 @@ export function Chat({
     <div className="chat">
       {turns.length === 0 && (
         <p className="muted">
-          Ask about ABB products, fees, branches or ATMs, in Azerbaijani, English or Russian.
-          Answers cite the saved pages they come from.
+          Ask about ABB products, fees, branches or ATMs, in Azerbaijani, English or Russian, or
+          pick two cards to compare. Answers cite the saved pages they come from, and you can
+          ask follow-up questions.
         </p>
       )}
-      {turns.map((turn) => (
-        <TurnView key={turn.key} turn={turn} onOpen={setOpen} />
+      <ComparePicker
+        datasetId={datasetId}
+        disabled={busy}
+        onCompare={(first, second) =>
+          void ask(`Compare ${first.name} and ${second.name}`, [first.card_id, second.card_id])
+        }
+      />
+      {turns.map((turn, index) => (
+        <TurnView
+          key={turn.key}
+          turn={turn}
+          onOpen={setOpen}
+          // Only the latest question can still be answered with a click.
+          onPick={index === turns.length - 1 ? (option) => void ask(option) : undefined}
+        />
       ))}
-      <form className="ask" onSubmit={(event) => void ask(event)}>
+      <form className="ask" onSubmit={submit}>
         <textarea
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
@@ -183,11 +233,24 @@ export function Chat({
   )
 }
 
-function TurnView({ turn, onOpen }: { turn: Turn; onOpen: (passage: SavedPassage) => void }) {
+function TurnView({
+  turn,
+  onOpen,
+  onPick,
+}: {
+  turn: Turn
+  onOpen: (passage: SavedPassage) => void
+  onPick?: (option: string) => void
+}) {
   const byNumber = new Map(turn.sources.map((source) => [source.number, source]))
-  const cited = turn.cited
-    .map((id) => turn.sources.find((source) => source.passage_id === id))
-    .filter((source): source is Source => Boolean(source))
+  const comparison = turn.cards.length > 0
+  // A table numbers its sources by first use; an answer keeps the numbers it was written with.
+  const cited = comparison
+    ? citedPassages(turn.rows, turn.sources).map((source, index) => ({ ...source, number: index + 1 }))
+    : turn.cited
+        .map((id) => turn.sources.find((source) => source.passage_id === id))
+        .filter((source): source is Source => Boolean(source))
+  const working = turn.stage in WORKING ? WORKING[turn.stage as keyof typeof WORKING] : null
   return (
     <article className="turn">
       <p className="question">{turn.question}</p>
@@ -199,9 +262,29 @@ function TurnView({ turn, onOpen }: { turn: Turn; onOpen: (passage: SavedPassage
       )}
       <div className="answer" aria-live="polite">
         {turn.answer ? <AnswerText text={turn.answer} sources={byNumber} onOpen={onOpen} /> : null}
-        {turn.stage === 'searching' && <span className="muted">Searching the saved pages…</span>}
-        {turn.stage === 'writing' && !turn.answer && <span className="muted">Writing…</span>}
+        {turn.rows.length > 0 && comparison && (
+          <ComparisonTable
+            cards={turn.cards}
+            rows={turn.rows}
+            passages={turn.sources}
+            onOpen={onOpen}
+          />
+        )}
+        {working && !turn.answer && (
+          <span className="muted">
+            {turn.stage === 'searching' && turn.query ? `Searching again: “${turn.query}”…` : working}
+          </span>
+        )}
       </div>
+      {turn.stage === 'done' && turn.options.length > 0 && (
+        <div className="options" role="group" aria-label="Which one do you mean?">
+          {turn.options.map((option) => (
+            <button key={option} type="button" disabled={!onPick} onClick={() => onPick?.(option)}>
+              {option}
+            </button>
+          ))}
+        </div>
+      )}
       {turn.stage === 'stopped' && <p className="note">Stopped. The partial answer is saved as interrupted.</p>}
       {turn.stage === 'failed' && <p className="note error">{turn.error ?? 'The answer failed.'}</p>}
       {turn.stage === 'done' && turn.guardrail === 'no_source' && (

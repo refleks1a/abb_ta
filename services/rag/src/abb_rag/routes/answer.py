@@ -1,6 +1,7 @@
 """POST /v1/answer: stream a grounded answer as server-sent events."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
 from typing import Annotated
 from uuid import uuid4
 
@@ -9,7 +10,10 @@ from fastapi.responses import StreamingResponse
 
 from abb_contracts.base import Contract
 from abb_contracts.chat import AnswerEvent, AnswerRequest, encode_event
-from abb_rag.answering import AnswerModel, answer_events
+from abb_rag.answer_model import AnswerModel
+from abb_rag.answering import AnswerService, answer_events
+from abb_rag.cards import load_catalog
+from abb_rag.config import Settings
 from abb_rag.db import SessionDep
 from abb_rag.retrieval import HybridConfig, ready_dataset
 from abb_rag.routes.snapshots import EmbedderDep
@@ -47,24 +51,36 @@ async def answer(
     model: AnswerModelDep,
 ) -> StreamingResponse:
     """Retrieve from the snapshot and stream the answer: status, sources, text, then done or
-    error. The snapshot is checked first, so a missing or unready one is a plain HTTP error."""
+    error. The snapshot and any cards to compare are checked first, so an unknown one is a
+    plain HTTP error."""
     await ready_dataset(session, body.dataset_id, embedder)
-    trace_id = request.headers.get("x-trace-id") or uuid4().hex
-    events = answer_events(
-        request.app.state.sessionmaker,
-        body.dataset_id,
-        body.question,
-        embedder,
-        model,
-        request.app.state.settings.answer_passages,
-        trace_id,
-        request.app.state.moderator,
-        HybridConfig.of(request.app.state.settings),
-        body.safety_identifier,
+    cards = await load_catalog(session, body.dataset_id)
+    unknown = [card_id for card_id in body.compare or [] if cards.by_id(card_id) is None]
+    if unknown:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"This snapshot has no such card: {', '.join(unknown)[:200]}",
+        )
+    if body.compare and len(set(body.compare)) < len(body.compare):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose different cards to compare."
+        )
+    settings: Settings = request.app.state.settings
+    service = AnswerService(
+        sessions=request.app.state.sessionmaker,
+        embedder=embedder,
+        model=model,
+        moderator=request.app.state.moderator,
+        passages=settings.answer_passages,
+        followup_passages=settings.answer_followup_passages,
+        search=HybridConfig.of(settings),
     )
+    trace_id = request.headers.get("x-trace-id") or uuid4().hex
+    events = answer_events(service, body, cards, trace_id)
     return StreamingResponse(_frames(events), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
-async def _frames(events: AsyncIterator[Contract]) -> AsyncIterator[bytes]:
-    async for event in events:
-        yield encode_event(event)
+async def _frames(events: AsyncGenerator[Contract]) -> AsyncGenerator[bytes]:
+    async with aclosing(events):  # when the client leaves, stop the model at once
+        async for event in events:
+            yield encode_event(event)

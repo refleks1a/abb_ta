@@ -4,16 +4,25 @@ PostgreSQL with an offline embedder and a scripted answer model."""
 import asyncio
 import json
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, Iterator, Sequence
 from typing import Any
 from uuid import uuid4
 
 import pytest
 from alembic import command
 from fastapi.testclient import TestClient
-from rag_test_support import delete_test_snapshots, export_payload, upload, wait_ready
+from rag_test_support import (
+    cards_payload,
+    delete_test_snapshots,
+    export_payload,
+    upload,
+    wait_ready,
+)
 
-from abb_rag.answering import GenerationError, Usage
+from abb_contracts.chat import AnswerRequest
+from abb_rag.answer_model import GenerationError, ToolCall, Usage
+from abb_rag.answering import _Answer
+from abb_rag.cards import CardCatalog
 from abb_rag.config import Settings
 from abb_rag.embeddings import HashEmbedder
 from abb_rag.guardrails import DECLINED, NOT_FOUND, ModerationError
@@ -28,22 +37,38 @@ pytestmark = [
 ]
 
 
+Piece = str | ToolCall | Exception
+
+
+def tool(name: str, **arguments: Any) -> ToolCall:
+    return ToolCall(id=f"call-{name}", name=name, arguments=json.dumps(arguments))
+
+
 class ScriptedModel:
-    """Streams the pieces it is given; raises when a piece is an exception."""
+    """Streams the pieces it is given; raises when a piece is an exception. `rounds` holds
+    the pieces of each call when the model is called more than once for a question."""
 
     model = "scripted-model"
 
     def __init__(self) -> None:
-        self.pieces: list[str | Exception] = []
+        self.pieces: list[Piece] = []
+        self.rounds: list[list[Piece]] = []
         self.prompts: list[str] = []
+        self.calls: list[list[dict[str, Any]]] = []
+        self.offered: list[list[str]] = []
         self.safety_identifiers: list[str | None] = []
 
     async def stream(
-        self, system: str, user: str, safety_identifier: str | None = None
-    ) -> AsyncIterator[str | Usage]:
-        self.prompts.append(user)
+        self,
+        messages: Sequence[dict[str, Any]],
+        tools: Sequence[dict[str, Any]] = (),
+        safety_identifier: str | None = None,
+    ) -> AsyncGenerator[str | ToolCall | Usage]:
+        self.prompts.append(messages[1]["content"])
+        self.calls.append(list(messages))
+        self.offered.append([tool["function"]["name"] for tool in tools])
         self.safety_identifiers.append(safety_identifier)
-        for piece in self.pieces:
+        for piece in self.rounds.pop(0) if self.rounds else self.pieces:
             if isinstance(piece, Exception):
                 raise piece
             await asyncio.sleep(0)
@@ -106,12 +131,22 @@ def dataset_id(client: TestClient) -> str:
     return str(ready["dataset_id"])
 
 
-def _events(client: TestClient, dataset_id: str, question: str) -> list[tuple[str, Any]]:
+@pytest.fixture(scope="module")
+def cards_id(client: TestClient) -> str:
+    _, created = upload(client, cards_payload(uuid4().hex))
+    ready = wait_ready(client, created["dataset_id"])
+    assert ready["status"] == "ready", ready
+    return str(ready["dataset_id"])
+
+
+def _events(
+    client: TestClient, dataset_id: str, question: str, **extra: Any
+) -> list[tuple[str, Any]]:
     events: list[tuple[str, Any]] = []
     with client.stream(
         "POST",
         "/v1/answer",
-        json={"dataset_id": dataset_id, "question": question},
+        json={"dataset_id": dataset_id, "question": question, **extra},
         headers={"X-Trace-Id": "trace-1"},
     ) as response:
         assert response.status_code == 200
@@ -133,7 +168,7 @@ def test_answer_streams_sources_text_and_checked_citations(
 
     names = [name for name, _ in events]
     assert names == ["status", "sources", "status", "delta", "delta", "done"]
-    assert events[0][1] == {"stage": "searching"}
+    assert events[0][1] == {"stage": "searching", "query": None}
     sources = events[1][1]["sources"]
     assert [source["number"] for source in sources] == list(range(1, len(sources) + 1))
     assert "Komissiya" in model.prompts[-1]
@@ -230,3 +265,236 @@ def test_unknown_or_unready_snapshots_are_refused_before_streaming(client: TestC
     response = client.post("/v1/answer", json={"dataset_id": str(uuid4()), "question": "?"})
     assert response.status_code == 404
     assert client.get(f"/v1/passages/{uuid4()}").status_code == 404
+
+
+GOLD, PLATINUM = "kredit-kartlari/tamkart-visa-gold", "kredit-kartlari/tamkart-visa-platinum"
+TWO_CARDS = [
+    {
+        "question": "What do TamKart Gold and TamKart Platinum cost?",
+        "answer": "TamKart Gold costs 30 AZN [1] and TamKart Platinum 100 AZN [2].",
+    }
+]
+
+
+def test_a_second_search_adds_sources_and_drops_text_written_before_it(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    model.rounds = [
+        ["Let me check. ", tool("search", query="TamKart Platinum komissiya")],
+        ["The fee is 2.5% [1]."],
+    ]
+    events = _events(client, cards_id, "Is there a commission on Platinum?")
+    names = [name for name, _ in events]
+    assert names[:4] == ["status", "sources", "status", "delta"]
+    assert names[4:] == ["status", "sources", "status", "delta", "done"]
+    assert events[4][1] == {"stage": "searching", "query": "TamKart Platinum komissiya"}
+    # The later list holds every source so far, numbered without gaps or repeats.
+    first, second = events[1][1]["sources"], events[5][1]["sources"]
+    assert second[: len(first)] == first
+    assert [source["number"] for source in second] == list(range(1, len(second) + 1))
+    assert len({source["passage_id"] for source in second}) == len(second)
+
+    done = events[-1][1]
+    assert done["resolved_query"] == "TamKart Platinum komissiya"
+    assert [step["tool"] for step in done["steps"]] == ["search"]
+    assert done["usage"] == {"input_tokens": 240, "output_tokens": 24}  # both calls
+    assert model.calls[-1][-1]["role"] == "tool"
+
+
+def test_the_model_gets_no_tools_after_two(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    asked = len(model.offered)
+    model.rounds = [
+        [tool("search", query="keşbek")],
+        [tool("search", query="")],  # unusable, but it still counts
+        ["Keşbek 5%-dəkdir [1]."],
+    ]
+    done = _events(client, cards_id, "Keşbek varmı?")[-1][1]
+    offered = model.offered[asked:]
+    assert offered[0] == ["search", "ask_which_product", "list_cards", "compare_cards"]
+    assert offered[1] == offered[0]
+    assert offered[2:] == [[]]
+    assert [step["detail"] for step in done["steps"]] == ["keşbek", 'refused: {"query": ""}']
+    assert done["answer_found"] is True
+
+
+def test_an_ambiguous_followup_asks_which_card(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    model.rounds = [
+        [tool("ask_which_product", options=["TamKart Gold", "TamKart Platinum (credit)", "Fake"])]
+    ]
+    events = _events(client, cards_id, "What is its cashback?", history=TWO_CARDS)
+    assert events[-2] == ("delta", {"text": "Which card do you mean?"})
+    done = events[-1][1]
+    assert done["reply_type"] == "clarification"
+    # The invented one is dropped, and the real ones get their full names.
+    assert done["options"] == ["TamKart Gold Credit", "TamKart Platinum Credit"]
+    assert (done["guardrail"], done["replacement"], done["answer_found"]) == (None, None, False)
+    assert "User: What do TamKart Gold and TamKart Platinum cost?" in model.prompts[-1]
+
+
+def test_a_clarification_without_two_known_products_is_refused(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    model.rounds = [[tool("ask_which_product", options=["Fake Card", "Other"])], ["30 AZN [1]."]]
+    done = _events(client, cards_id, "How much is it?")[-1][1]
+    assert done["reply_type"] == "answer"
+    assert "Do not ask" in model.calls[-1][-1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("question", "reply_type"),
+    [
+        ("Compare it with TamKart Platinum", "answer"),  # names one of the two
+        ("TamKart Platinumla müqayisə et", "answer"),  # with an Azerbaijani ending
+        ("How much are TamKart Gold and TamKart Platinum?", "answer"),  # means both
+        ("How much is it?", "clarification"),
+    ],
+)
+def test_a_question_that_names_its_product_is_not_ambiguous(
+    client: TestClient, cards_id: str, model: ScriptedModel, question: str, reply_type: str
+) -> None:
+    options = ["TamKart Gold Credit", "TamKart Platinum Credit"]
+    model.rounds = [[tool("ask_which_product", options=options)], ["100 AZN [1]."]]
+    done = _events(client, cards_id, question, history=TWO_CARDS)[-1][1]
+    model.rounds = []
+    assert done["reply_type"] == reply_type
+
+
+def test_a_picked_option_is_answered_in_the_language_of_its_question(
+    client: TestClient, cards_id: str, model: ScriptedModel, moderator: ScriptedModerator
+) -> None:
+    history = [
+        {
+            "question": "Bəs onun keşbeki?",
+            "answer": "Hansı kartı nəzərdə tutursunuz?",
+            "options": ["TamKart Gold", "TamKart Platinum"],
+        }
+    ]
+    model.pieces = ["5%-dək [1]."]
+    _events(client, cards_id, "TamKart Gold", history=history)
+    assert model.prompts[-1].endswith(
+        "Question: Bəs onun keşbeki?\n(The user means: TamKart Gold)\nAnswer in Azerbaijani."
+    )
+    assert "ask_which_product" not in model.offered[-1]  # never asked twice in a row
+
+    moderator.verdict = True
+    done = _events(client, cards_id, "TamKart Gold", history=history)[-1][1]
+    assert done["replacement"] == DECLINED["az"]
+
+
+def test_a_followup_is_searched_with_the_earlier_questions(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    model.pieces = ["100 AZN [1]."]
+    history = [{"question": "TamKart Platinum?", "answer": "A credit card."}]
+    done = _events(client, cards_id, "And the fee?", history=history)[-1][1]
+    assert done["resolved_query"] == "And the fee? TamKart Platinum?"
+
+
+def test_listing_cards_gives_the_model_every_card_of_the_type(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    model.rounds = [
+        [tool("list_cards", card_type="credit", with_tariffs=True)],
+        ["TamKart Gold: 30 AZN [1]; TamKart Platinum: 100 AZN [2]."],
+    ]
+    events = _events(client, cards_id, "Kredit kartlarını sadalayın")
+    assert {"stage": "listing", "query": None} in [data for _, data in events]
+    sources = [data for name, data in events if name == "sources"][-1]["sources"]
+    titles = {source["page_title"] for source in sources}
+    assert {"TamKart Gold Kredit", "TamKart Platinum Kredit"} <= titles
+    assert model.offered[-1] == []
+
+
+def test_a_comparison_checks_every_cell_against_its_own_card(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    def script(
+        messages: Sequence[dict[str, Any]], *_: Any, **__: Any
+    ) -> AsyncGenerator[str | ToolCall | Usage]:
+        """Cites by looking the numbers up in the prompt, as the model would."""
+        prompt = messages[1]["content"]
+        first, second = prompt.split("Card 2: ")
+        gold = first[first.index("[") : first.index("]") + 1]
+        platinum = second[second.index("[") : second.index("]") + 1]
+
+        async def pieces() -> AsyncGenerator[str | ToolCall | Usage]:
+            yield '{"attribute": "Service fee", "cells": ["30 AZN ' + gold + '", "100 A'
+            yield "ZN " + platinum + '"]}\n```\n'
+            # Platinum's cell cites Gold's source, so its value is not shown.
+            yield '{"attribute": "Cashback", "cells": ["5% ' + gold + '", "5% ' + gold + '"]}'
+            yield Usage(500, 60)
+
+        return pieces()
+
+    original, model.stream = model.stream, script  # type: ignore[method-assign]
+    try:
+        events = _events(client, cards_id, "Compare them", compare=[GOLD, PLATINUM])
+    finally:
+        model.stream = original  # type: ignore[method-assign]
+
+    names = [name for name, _ in events]
+    assert names == ["status", "sources", "comparison", "row", "row", "done"]
+    assert events[0][1]["stage"] == "comparing"
+    assert [card["name"] for card in events[2][1]["cards"]] == [
+        "TamKart Gold Credit",
+        "TamKart Platinum Credit",
+    ]
+    fee, cashback = events[3][1], events[4][1]
+    assert [cell["text"] for cell in fee["cells"]] == ["30 AZN", "100 AZN"]
+    assert [cell["text"] for cell in cashback["cells"]] == ["5%", "Not found in the uploaded data"]
+    assert cashback["cells"][1]["cited_passage_ids"] == []
+    done = events[-1][1]
+    assert (done["reply_type"], done["answer_found"]) == ("comparison", True)
+    titles = {source["page_title"] for source in events[1][1]["sources"]}
+    # Both languages of both cards, and nothing else.
+    assert titles == {
+        "TamKart Gold Kredit",
+        "TamKart Gold Credit",
+        "TamKart Platinum Kredit",
+        "TamKart Platinum Credit",
+    }
+
+
+def test_a_comparison_the_model_asks_for_names_real_cards(
+    client: TestClient, cards_id: str, model: ScriptedModel
+) -> None:
+    names = ["TamKart Gold Credit", "TamKart Platinum Credit"]
+    model.rounds = [
+        [tool("compare_cards", cards=names, attributes=["Lounge"])],
+        ['{"attribute": "Lounge", "cells": [null, null]}'],
+    ]
+    events = _events(client, cards_id, "Compare the lounges of Gold and Platinum")
+    assert "Requested attributes: Lounge" in model.prompts[-1]
+    assert model.prompts[-1].endswith("\nAnswer in English.")
+    # No cell has a source, so the reply is the "not found" sentence, not an empty table.
+    done = events[-1][1]
+    assert (done["guardrail"], done["replacement"]) == ("no_source", NOT_FOUND["en"])
+
+
+def test_cards_are_listed_by_name_and_unknown_ones_refused(
+    client: TestClient, cards_id: str
+) -> None:
+    cards = client.get(f"/v1/snapshots/{cards_id}/cards", params={"language": "az"}).json()["cards"]
+    assert [(card["card_id"], card["name"]) for card in cards] == [
+        (GOLD, "TamKart Gold Kredit"),
+        (PLATINUM, "TamKart Platinum Kredit"),
+    ]
+    assert client.get(f"/v1/snapshots/{uuid4()}/cards").status_code == 404
+    for compare in ([GOLD, "no-such-card"], [GOLD, GOLD], [GOLD]):
+        body = {"dataset_id": cards_id, "question": "Compare", "compare": compare}
+        assert client.post("/v1/answer", json=body).status_code == 422
+
+
+def test_two_versions_of_the_card_named_are_still_ambiguous() -> None:
+    def named(question: str, *options: str) -> bool:
+        request = AnswerRequest(dataset_id=uuid4(), question=question)
+        answer = _Answer(None, request, CardCatalog(), "trace")  # type: ignore[arg-type]
+        return answer._already_named(list(options))
+
+    versions = ("TamKart Platinum Credit", "TamKart Platinum Debit")
+    assert not named("How much is TamKart Platinum?", *versions)
+    assert named("How much are TamKart Gold and Platinum?", "TamKart Gold Credit", *versions)

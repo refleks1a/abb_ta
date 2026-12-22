@@ -153,6 +153,65 @@
         }
       }
     },
+    "/api/snapshots/{dataset_id}/cards": {
+      "get": {
+        "tags": [
+          "snapshots"
+        ],
+        "summary": "List Cards",
+        "description": "The personal cards a snapshot describes, for the comparison pickers.",
+        "operationId": "list_cards_api_snapshots__dataset_id__cards_get",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dataset Id"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "az",
+                "en",
+                "ru"
+              ],
+              "type": "string",
+              "default": "en",
+              "title": "Language"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardList"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/search": {
       "post": {
         "tags": [
@@ -243,7 +302,7 @@
           "chat"
         ],
         "summary": "Ask",
-        "description": "Ask a question. Card numbers and IBANs are removed from it first; it is then stored\nat once, the answer streams back, and its outcome (completed, interrupted or failed) is\nstored when the stream ends.",
+        "description": "Ask a question. Card numbers and IBANs are removed from it first; it is then stored\nat once, the answer streams back, and its outcome (completed, interrupted or failed) is\nstored when the stream ends. The last turns of the conversation go with the question, so\na follow-up is understood; `compare` compares the picked cards directly.",
         "operationId": "ask_api_conversations__conversation_id__messages_post",
         "parameters": [
           {
@@ -269,7 +328,7 @@
         },
         "responses": {
           "200": {
-            "description": "Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`…, then `done` or `error`. Each `data` line is the JSON of the event's model.",
+            "description": "Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`… (or `comparison` and `row`… for a table), then `done` or `error`. Each `data` line is the JSON of the event's model.",
             "content": {
               "application/json": {
                 "schema": {
@@ -505,6 +564,8 @@
               "status",
               "sources",
               "delta",
+              "comparison",
+              "row",
               "done",
               "error"
             ],
@@ -523,6 +584,12 @@
               },
               {
                 "$ref": "#/components/schemas/DeltaEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ComparisonEvent"
+              },
+              {
+                "$ref": "#/components/schemas/RowEvent"
               },
               {
                 "$ref": "#/components/schemas/DoneEvent"
@@ -547,6 +614,8 @@
         "type": "string",
         "enum": [
           "searching",
+          "listing",
+          "comparing",
           "writing"
         ],
         "title": "AnswerStage"
@@ -602,6 +671,22 @@
             "maxLength": 2000,
             "minLength": 1,
             "title": "Question"
+          },
+          "compare": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array",
+                "maxItems": 4,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Compare"
           }
         },
         "additionalProperties": false,
@@ -610,7 +695,56 @@
           "question"
         ],
         "title": "AskRequest",
-        "description": "Browser → API: a question in a conversation."
+        "description": "Browser → API: a question in a conversation. `compare` holds the IDs of the cards\nchosen in the card pickers."
+      },
+      "CardList": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/CardSummary"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cards"
+        ],
+        "title": "CardList"
+      },
+      "CardSummary": {
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "title": "Card Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "card_type": {
+            "$ref": "#/components/schemas/CardType"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "card_id",
+          "name",
+          "card_type"
+        ],
+        "title": "CardSummary",
+        "description": "A personal card with its own page in the snapshot. `card_id` is that page's place in\nthe site (\"kredit-kartlari/tamkart-max\"), the same in every language and snapshot."
+      },
+      "CardType": {
+        "type": "string",
+        "enum": [
+          "credit",
+          "debit"
+        ],
+        "title": "CardType"
       },
       "CheckStatus": {
         "type": "string",
@@ -619,6 +753,93 @@
           "fail"
         ],
         "title": "CheckStatus"
+      },
+      "ComparedCard": {
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "title": "Card Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "card_id",
+          "name"
+        ],
+        "title": "ComparedCard"
+      },
+      "Comparison": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedCard"
+            },
+            "type": "array",
+            "title": "Cards"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RowEvent"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cards",
+          "rows"
+        ],
+        "title": "Comparison",
+        "description": "A whole comparison, as stored with its message."
+      },
+      "ComparisonCell": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "cited_passage_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Cited Passage Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "cited_passage_ids"
+        ],
+        "title": "ComparisonCell",
+        "description": "One card's value. Without `cited_passage_ids`, `text` is the fixed sentence saying the\nuploaded data does not state it."
+      },
+      "ComparisonEvent": {
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/ComparedCard"
+            },
+            "type": "array",
+            "title": "Cards"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "cards"
+        ],
+        "title": "ComparisonEvent",
+        "description": "A comparison table opens: its columns, in order. Its rows follow."
       },
       "ConversationSummary": {
         "properties": {
@@ -751,6 +972,35 @@
               }
             ],
             "title": "Replacement"
+          },
+          "reply_type": {
+            "$ref": "#/components/schemas/ReplyType",
+            "default": "answer"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Options"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ToolStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "resolved_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Query"
           }
         },
         "additionalProperties": false,
@@ -764,7 +1014,7 @@
           "timings"
         ],
         "title": "DoneEvent",
-        "description": "The answer is complete. `cited_passage_ids` are the valid citations, in order of first\nuse; `answer_found` is false when the answer cited no source. When a guardrail fired,\n`replacement` is the text to show instead of the streamed text."
+        "description": "The answer is complete. `cited_passage_ids` are the valid citations, in order of first\nuse; `answer_found` is false when the answer cited no source. When a guardrail fired,\n`replacement` is the text to show instead of the streamed text. A clarification lists its\n`options`; it states no facts, so it cites nothing and no guardrail applies.\n`resolved_query` is the last search made for the question."
       },
       "ErrorEvent": {
         "properties": {
@@ -832,6 +1082,10 @@
             "type": "integer",
             "title": "Declined"
           },
+          "clarified": {
+            "type": "integer",
+            "title": "Clarified"
+          },
           "median_first_text_ms": {
             "anyOf": [
               {
@@ -859,6 +1113,7 @@
           "in_progress",
           "not_found",
           "declined",
+          "clarified",
           "median_first_text_ms",
           "start"
         ],
@@ -894,6 +1149,10 @@
             "type": "integer",
             "title": "Declined"
           },
+          "clarified": {
+            "type": "integer",
+            "title": "Clarified"
+          },
           "median_first_text_ms": {
             "anyOf": [
               {
@@ -916,10 +1175,11 @@
           "in_progress",
           "not_found",
           "declined",
+          "clarified",
           "median_first_text_ms"
         ],
         "title": "InteractionCounts",
-        "description": "Questions by outcome. `completed` includes `not_found` (completed answers that cited\nno source) and `declined` (questions refused by the moderation check); `in_progress`\ncounts answers still streaming."
+        "description": "Questions by outcome. `completed` includes `not_found` (completed answers that cited\nno source), `declined` (questions refused by the moderation check) and `clarified`\n(replies that asked which product was meant); `in_progress` counts answers still\nstreaming."
       },
       "InteractionStats": {
         "properties": {
@@ -1023,6 +1283,7 @@
           "answered",
           "not_found",
           "declined",
+          "clarified",
           "stopped",
           "failed",
           "in_progress"
@@ -1137,6 +1398,16 @@
               }
             ],
             "title": "Error"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Comparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -1151,7 +1422,8 @@
           "first_text_ms",
           "cited_passage_ids",
           "redactions",
-          "error"
+          "error",
+          "comparison"
         ],
         "title": "RecentQuestion"
       },
@@ -1194,6 +1466,39 @@
         ],
         "title": "Redaction",
         "description": "Sensitive data the API removed from a question before storing or sending it."
+      },
+      "ReplyType": {
+        "type": "string",
+        "enum": [
+          "answer",
+          "clarification",
+          "comparison"
+        ],
+        "title": "ReplyType",
+        "description": "`clarification`: the reply asks which product was meant, and offers `options`.\n`comparison`: the reply is a table, sent as `comparison` and `row` events."
+      },
+      "RowEvent": {
+        "properties": {
+          "attribute": {
+            "type": "string",
+            "title": "Attribute"
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonCell"
+            },
+            "type": "array",
+            "title": "Cells"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attribute",
+          "cells"
+        ],
+        "title": "RowEvent",
+        "description": "One attribute of a comparison, with one cell per card."
       },
       "SavedPassage": {
         "properties": {
@@ -1632,12 +1937,24 @@
         "required": [
           "sources"
         ],
-        "title": "SourcesEvent"
+        "title": "SourcesEvent",
+        "description": "Every source given to the model so far; a later event replaces an earlier one."
       },
       "StatusEvent": {
         "properties": {
           "stage": {
             "$ref": "#/components/schemas/AnswerStage"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
           }
         },
         "additionalProperties": false,
@@ -1645,7 +1962,8 @@
         "required": [
           "stage"
         ],
-        "title": "StatusEvent"
+        "title": "StatusEvent",
+        "description": "The step being worked on. `query` is the model's own query when it searches again."
       },
       "TokenUsage": {
         "properties": {
@@ -1665,6 +1983,31 @@
           "output_tokens"
         ],
         "title": "TokenUsage"
+      },
+      "ToolStep": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "duration_ms": {
+            "type": "number",
+            "title": "Duration Ms"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "detail",
+          "duration_ms"
+        ],
+        "title": "ToolStep",
+        "description": "One tool the answer model used, and what it asked for."
       },
       "ValidationError": {
         "properties": {

@@ -5,6 +5,13 @@ An answer streams as events, RAG → API → browser. The API adds one `message`
 
     message → status(searching) → sources → status(writing) → delta… → done | error
 
+The answer model may use up to two tools before it answers. Each adds a `status` naming
+the step, and new `sources` when it found more. A `status` other than `writing` discards
+any text streamed before it. A comparison sends `comparison` and then one `row` per
+attribute instead of text:
+
+    … → status(comparing) → sources → comparison → row… → done | error
+
 Each event is one SSE frame: `event: <name>` and `data: <JSON of the model below>`.
 """
 
@@ -46,18 +53,49 @@ class Source(SavedPassage):
     ]
 
 
+MAX_TURNS = 3
+MAX_TURN_ANSWER = 2000
+MAX_COMPARED = 4
+
+CardIds = Annotated[list[str], Field(min_length=2, max_length=MAX_COMPARED)]
+
+
+class PastTurn(Contract):
+    """An earlier question of the conversation and the reply shown for it. `options` are
+    the choices offered when the reply asked which product was meant."""
+
+    question: Annotated[str, Field(max_length=2000)]
+    answer: Annotated[str, Field(max_length=MAX_TURN_ANSWER)]
+    options: list[str] = Field(default_factory=list)
+
+
 class AnswerRequest(Contract):
-    """API → RAG: answer one question from one snapshot. `safety_identifier` is a hash
-    that names the asker to OpenAI, so misuse is attributed to them, not to the bank."""
+    """API → RAG: answer one question from one snapshot. `history` holds the latest turns,
+    oldest first. `compare` names the cards picked on the page, which are then compared
+    without the model having to choose. `safety_identifier` is a hash that names the asker
+    to OpenAI, so misuse is attributed to them, not to the bank."""
 
     dataset_id: UUID
     question: Question
+    history: Annotated[list[PastTurn], Field(max_length=MAX_TURNS)] = Field(default_factory=list)
+    compare: CardIds | None = None
     safety_identifier: Annotated[str, Field(max_length=64)] | None = None
 
 
 class AnswerStage(StrEnum):
     SEARCHING = "searching"
+    LISTING = "listing"
+    COMPARING = "comparing"
     WRITING = "writing"
+
+
+class ReplyType(StrEnum):
+    """`clarification`: the reply asks which product was meant, and offers `options`.
+    `comparison`: the reply is a table, sent as `comparison` and `row` events."""
+
+    ANSWER = "answer"
+    CLARIFICATION = "clarification"
+    COMPARISON = "comparison"
 
 
 class Redaction(StrEnum):
@@ -87,15 +125,52 @@ class MessageEvent(Contract):
 
 
 class StatusEvent(Contract):
+    """The step being worked on. `query` is the model's own query when it searches again."""
+
     stage: AnswerStage
+    query: str | None = None
 
 
 class SourcesEvent(Contract):
+    """Every source given to the model so far; a later event replaces an earlier one."""
+
     sources: list[Source]
 
 
 class DeltaEvent(Contract):
     text: str
+
+
+class ComparedCard(Contract):
+    card_id: str
+    name: str
+
+
+class ComparisonEvent(Contract):
+    """A comparison table opens: its columns, in order. Its rows follow."""
+
+    cards: list[ComparedCard]
+
+
+class ComparisonCell(Contract):
+    """One card's value. Without `cited_passage_ids`, `text` is the fixed sentence saying the
+    uploaded data does not state it."""
+
+    text: str
+    cited_passage_ids: list[UUID]
+
+
+class RowEvent(Contract):
+    """One attribute of a comparison, with one cell per card."""
+
+    attribute: str
+    cells: list[ComparisonCell]
+
+
+class Comparison(ComparisonEvent):
+    """A whole comparison, as stored with its message."""
+
+    rows: list[RowEvent]
 
 
 class TokenUsage(Contract):
@@ -114,10 +189,20 @@ class AnswerTimings(Contract):
     )
 
 
+class ToolStep(Contract):
+    """One tool the answer model used, and what it asked for."""
+
+    tool: str
+    detail: str
+    duration_ms: float
+
+
 class DoneEvent(Contract):
     """The answer is complete. `cited_passage_ids` are the valid citations, in order of first
     use; `answer_found` is false when the answer cited no source. When a guardrail fired,
-    `replacement` is the text to show instead of the streamed text."""
+    `replacement` is the text to show instead of the streamed text. A clarification lists its
+    `options`; it states no facts, so it cites nothing and no guardrail applies.
+    `resolved_query` is the last search made for the question."""
 
     cited_passage_ids: list[UUID]
     answer_found: bool
@@ -127,20 +212,35 @@ class DoneEvent(Contract):
     timings: AnswerTimings
     guardrail: Guardrail | None = None
     replacement: str | None = None
+    reply_type: ReplyType = ReplyType.ANSWER
+    options: list[str] = Field(default_factory=list)
+    steps: list[ToolStep] = Field(default_factory=list)
+    resolved_query: str | None = None
 
 
 class ErrorEvent(Contract):
     message: str
 
 
-AnswerEventData = MessageEvent | StatusEvent | SourcesEvent | DeltaEvent | DoneEvent | ErrorEvent
-EventName = Literal["message", "status", "sources", "delta", "done", "error"]
+AnswerEventData = (
+    MessageEvent
+    | StatusEvent
+    | SourcesEvent
+    | DeltaEvent
+    | ComparisonEvent
+    | RowEvent
+    | DoneEvent
+    | ErrorEvent
+)
+EventName = Literal["message", "status", "sources", "delta", "comparison", "row", "done", "error"]
 
 EVENT_TYPES: dict[str, type[Contract]] = {
     "message": MessageEvent,
     "status": StatusEvent,
     "sources": SourcesEvent,
     "delta": DeltaEvent,
+    "comparison": ComparisonEvent,
+    "row": RowEvent,
     "done": DoneEvent,
     "error": ErrorEvent,
 }
@@ -177,6 +277,8 @@ class ConversationSummary(Contract):
 
 
 class AskRequest(Contract):
-    """Browser → API: a question in a conversation."""
+    """Browser → API: a question in a conversation. `compare` holds the IDs of the cards
+    chosen in the card pickers."""
 
     question: Question
+    compare: CardIds | None = None

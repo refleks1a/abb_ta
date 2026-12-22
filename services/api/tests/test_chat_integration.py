@@ -29,14 +29,20 @@ from abb_contracts.base import Contract
 from abb_contracts.chat import (
     AnswerStage,
     AnswerTimings,
+    ComparedCard,
+    ComparisonCell,
+    ComparisonEvent,
     DeltaEvent,
     DoneEvent,
     ErrorEvent,
     Guardrail,
     MessageEvent,
+    ReplyType,
+    RowEvent,
     SourcesEvent,
     StatusEvent,
     TokenUsage,
+    ToolStep,
     encode_event,
 )
 
@@ -87,6 +93,9 @@ def _rag(answer: Callable[[], httpx.Response]) -> RagClient:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == f"/v1/snapshots/{DATASET_ID}":
             return httpx.Response(200, json=SNAPSHOT)
+        if request.url.path == f"/v1/snapshots/{DATASET_ID}/cards":
+            card = {"card_id": "a", "name": request.url.params["language"], "card_type": "debit"}
+            return httpx.Response(200, json={"cards": [card]})
         if request.url.path == "/v1/answer":
             assert request.headers["X-Trace-Id"]
             SENT.append(json.loads(request.content))
@@ -453,3 +462,151 @@ async def test_recent_questions_page_and_filter_by_outcome(
     )
     assert too_many.status_code == 422
     assert unknown.status_code == 404
+
+
+@pytest.fixture
+async def converse(
+    sessions: async_sessionmaker[AsyncSession], database_url: str
+) -> Callable[..., Any]:
+    """Ask several questions in one conversation; each comes with its scripted answer."""
+    app = create_app(Settings(database_url=database_url))
+
+    async def run(*turns: tuple[dict[str, Any], Script]) -> list[Message]:
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as api,
+        ):
+            conversation_id = None
+            for body, script in turns:
+                reply = httpx.Response(200, content=_sse(script))
+                app.dependency_overrides[get_rag_client] = lambda reply=reply: _rag(lambda: reply)
+                if conversation_id is None:
+                    created = await api.post(
+                        "/api/conversations", json={"dataset_id": str(DATASET_ID)}
+                    )
+                    conversation_id = created.json()["conversation_id"]
+                path = f"/api/conversations/{conversation_id}/messages"
+                assert (await api.post(path, json=body)).status_code == 200
+        messages = await _messages(sessions, UUID(conversation_id))
+        return sorted(messages, key=lambda message: message.asked_at)
+
+    return run
+
+
+CLARIFIED = DONE.model_copy(
+    update={
+        "cited_passage_ids": [],
+        "answer_found": False,
+        "reply_type": ReplyType.CLARIFICATION,
+        "options": ["TamKart Gold", "TamKart Max"],
+    }
+)
+
+
+async def test_the_last_turns_go_with_a_question_but_never_a_declined_one(
+    converse: Callable[..., Any],
+) -> None:
+    declined = DONE.model_copy(
+        update={
+            "cited_passage_ids": [],
+            "answer_found": False,
+            "guardrail": Guardrail.MODERATION,
+            "replacement": "I can't help with that.",
+        }
+    )
+    answered: Script = [DeltaEvent(text="2,5% [1]."), DONE]
+    first = len(SENT)
+    await converse(
+        ({"question": "One?"}, answered),
+        ({"question": "Threat"}, [declined]),
+        ({"question": "Cut off"}, [ErrorEvent(message="failed")]),  # no reply: maybe unscreened
+        ({"question": "Two?"}, answered),
+        ({"question": "Which?"}, [DeltaEvent(text="Which card do you mean?"), CLARIFIED]),
+        ({"question": "TamKart Max"}, answered),
+        ({"question": "Last?"}, answered),
+    )
+    histories = [
+        [(turn["question"], turn["options"]) for turn in request["history"]]
+        for request in SENT[first:]
+    ]
+    options = ["TamKart Gold", "TamKart Max"]
+    assert histories[0] == []
+    assert histories[3] == [("One?", [])]
+    assert histories[5] == [("One?", []), ("Two?", []), ("Which?", options)]
+    assert histories[6] == [("Two?", []), ("Which?", options), ("TamKart Max", [])]
+    assert SENT[-1]["history"][0]["answer"] == "2,5% [1]."
+
+
+async def test_a_clarification_is_its_own_outcome(
+    ask: Callable[..., Any], database_url: str
+) -> None:
+    script: Script = [DeltaEvent(text="Which card do you mean?"), CLARIFIED]
+    _, [message] = await ask(lambda: httpx.Response(200, content=_sse(script)))
+    assert (message.reply_type, message.options) == (
+        "clarification",
+        ["TamKart Gold", "TamKart Max"],
+    )
+    app = create_app(Settings(database_url=database_url))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as api,
+    ):
+        [listed] = (await api.get("/api/messages?outcome=clarified&limit=1")).json()["questions"]
+        not_found = (await api.get("/api/messages", params={"outcome": "not_found"})).json()
+        totals = (await api.get("/api/analytics/interactions")).json()["totals"]
+    assert (listed["message_id"], listed["outcome"]) == (str(message.id), "clarified")
+    assert str(message.id) not in {item["message_id"] for item in not_found["questions"]}
+    assert totals["clarified"] >= 1
+    assert totals["completed"] >= sum(totals[key] for key in ("not_found", "declined", "clarified"))
+
+
+async def test_a_comparison_is_stored_as_a_table_and_as_text(
+    converse: Callable[..., Any],
+) -> None:
+    cards = [ComparedCard(card_id="gold", name="Gold"), ComparedCard(card_id="max", name="Max")]
+    row = RowEvent(
+        attribute="Rate",
+        cells=[
+            ComparisonCell(text="22%", cited_passage_ids=[PASSAGE_ID]),
+            ComparisonCell(text="Not found in the uploaded data", cited_passage_ids=[]),
+        ],
+    )
+    done = DONE.model_copy(
+        update={
+            "reply_type": ReplyType.COMPARISON,
+            "resolved_query": "gold max",
+            "steps": [ToolStep(tool="compare_cards", detail="Gold / Max", duration_ms=5.0)],
+        }
+    )
+    [message] = await converse(
+        (
+            {"question": "Compare", "compare": ["gold", "max"]},
+            [
+                DeltaEvent(text="Let me compare. "),  # dropped: written before the tool
+                StatusEvent(stage=AnswerStage.COMPARING),
+                ComparisonEvent(cards=cards),
+                row,
+                done,
+            ],
+        )
+    )
+    assert SENT[-1]["compare"] == ["gold", "max"]
+    assert message.answer == "Rate: Gold: 22%; Max: Not found in the uploaded data"
+    assert message.comparison is not None
+    assert message.comparison["rows"][0]["cells"][0]["text"] == "22%"
+    assert (message.interaction_type, message.reply_type) == ("comparison", "comparison")
+    assert message.resolved_query == "gold max"
+    assert message.timings["steps"][0]["tool"] == "compare_cards"
+    assert message.first_token_at is not None
+
+
+async def test_cards_are_forwarded_in_the_language_asked_for(database_url: str) -> None:
+    app = create_app(Settings(database_url=database_url))
+    app.dependency_overrides[get_rag_client] = lambda: _rag(lambda: httpx.Response(500))
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as api,
+    ):
+        path = f"/api/snapshots/{DATASET_ID}/cards"
+        assert (await api.get(path, params={"language": "az"})).json()["cards"][0]["name"] == "az"
+        assert (await api.get(path, params={"language": "de"})).status_code == 422

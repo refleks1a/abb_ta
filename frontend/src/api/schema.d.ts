@@ -88,6 +88,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/snapshots/{dataset_id}/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Cards
+         * @description The personal cards a snapshot describes, for the comparison pickers.
+         */
+        get: operations["list_cards_api_snapshots__dataset_id__cards_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/search": {
         parameters: {
             query?: never;
@@ -142,7 +162,8 @@ export interface paths {
          * Ask
          * @description Ask a question. Card numbers and IBANs are removed from it first; it is then stored
          *     at once, the answer streams back, and its outcome (completed, interrupted or failed) is
-         *     stored when the stream ends.
+         *     stored when the stream ends. The last turns of the conversation go with the question, so
+         *     a follow-up is understood; `compare` compares the picked cards directly.
          */
         post: operations["ask_api_conversations__conversation_id__messages_post"];
         delete?: never;
@@ -227,15 +248,15 @@ export interface components {
              * Event
              * @enum {string}
              */
-            event: "message" | "status" | "sources" | "delta" | "done" | "error";
+            event: "message" | "status" | "sources" | "delta" | "comparison" | "row" | "done" | "error";
             /** Data */
-            data: components["schemas"]["MessageEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["SourcesEvent"] | components["schemas"]["DeltaEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+            data: components["schemas"]["MessageEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["SourcesEvent"] | components["schemas"]["DeltaEvent"] | components["schemas"]["ComparisonEvent"] | components["schemas"]["RowEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
         };
         /**
          * AnswerStage
          * @enum {string}
          */
-        AnswerStage: "searching" | "writing";
+        AnswerStage: "searching" | "listing" | "comparing" | "writing";
         /** AnswerTimings */
         AnswerTimings: {
             /** Retrieval Ms */
@@ -255,17 +276,78 @@ export interface components {
         };
         /**
          * AskRequest
-         * @description Browser → API: a question in a conversation.
+         * @description Browser → API: a question in a conversation. `compare` holds the IDs of the cards
+         *     chosen in the card pickers.
          */
         AskRequest: {
             /** Question */
             question: string;
+            /** Compare */
+            compare?: string[] | null;
         };
+        /** CardList */
+        CardList: {
+            /** Cards */
+            cards: components["schemas"]["CardSummary"][];
+        };
+        /**
+         * CardSummary
+         * @description A personal card with its own page in the snapshot. `card_id` is that page's place in
+         *     the site ("kredit-kartlari/tamkart-max"), the same in every language and snapshot.
+         */
+        CardSummary: {
+            /** Card Id */
+            card_id: string;
+            /** Name */
+            name: string;
+            card_type: components["schemas"]["CardType"];
+        };
+        /**
+         * CardType
+         * @enum {string}
+         */
+        CardType: "credit" | "debit";
         /**
          * CheckStatus
          * @enum {string}
          */
         CheckStatus: "ok" | "fail";
+        /** ComparedCard */
+        ComparedCard: {
+            /** Card Id */
+            card_id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * Comparison
+         * @description A whole comparison, as stored with its message.
+         */
+        Comparison: {
+            /** Cards */
+            cards: components["schemas"]["ComparedCard"][];
+            /** Rows */
+            rows: components["schemas"]["RowEvent"][];
+        };
+        /**
+         * ComparisonCell
+         * @description One card's value. Without `cited_passage_ids`, `text` is the fixed sentence saying the
+         *     uploaded data does not state it.
+         */
+        ComparisonCell: {
+            /** Text */
+            text: string;
+            /** Cited Passage Ids */
+            cited_passage_ids: string[];
+        };
+        /**
+         * ComparisonEvent
+         * @description A comparison table opens: its columns, in order. Its rows follow.
+         */
+        ComparisonEvent: {
+            /** Cards */
+            cards: components["schemas"]["ComparedCard"][];
+        };
         /** ConversationSummary */
         ConversationSummary: {
             /**
@@ -306,7 +388,9 @@ export interface components {
          * DoneEvent
          * @description The answer is complete. `cited_passage_ids` are the valid citations, in order of first
          *     use; `answer_found` is false when the answer cited no source. When a guardrail fired,
-         *     `replacement` is the text to show instead of the streamed text.
+         *     `replacement` is the text to show instead of the streamed text. A clarification lists its
+         *     `options`; it states no facts, so it cites nothing and no guardrail applies.
+         *     `resolved_query` is the last search made for the question.
          */
         DoneEvent: {
             /** Cited Passage Ids */
@@ -322,6 +406,14 @@ export interface components {
             guardrail?: components["schemas"]["Guardrail"] | null;
             /** Replacement */
             replacement?: string | null;
+            /** @default answer */
+            reply_type: components["schemas"]["ReplyType"];
+            /** Options */
+            options?: string[];
+            /** Steps */
+            steps?: components["schemas"]["ToolStep"][];
+            /** Resolved Query */
+            resolved_query?: string | null;
         };
         /** ErrorEvent */
         ErrorEvent: {
@@ -356,6 +448,8 @@ export interface components {
             not_found: number;
             /** Declined */
             declined: number;
+            /** Clarified */
+            clarified: number;
             /** Median First Text Ms */
             median_first_text_ms: number | null;
             /**
@@ -367,8 +461,9 @@ export interface components {
         /**
          * InteractionCounts
          * @description Questions by outcome. `completed` includes `not_found` (completed answers that cited
-         *     no source) and `declined` (questions refused by the moderation check); `in_progress`
-         *     counts answers still streaming.
+         *     no source), `declined` (questions refused by the moderation check) and `clarified`
+         *     (replies that asked which product was meant); `in_progress` counts answers still
+         *     streaming.
          */
         InteractionCounts: {
             /** Total */
@@ -385,6 +480,8 @@ export interface components {
             not_found: number;
             /** Declined */
             declined: number;
+            /** Clarified */
+            clarified: number;
             /** Median First Text Ms */
             median_first_text_ms: number | null;
         };
@@ -445,7 +542,7 @@ export interface components {
          * @description What became of a question, as the table and its filters name it.
          * @enum {string}
          */
-        Outcome: "answered" | "not_found" | "declined" | "stopped" | "failed" | "in_progress";
+        Outcome: "answered" | "not_found" | "declined" | "clarified" | "stopped" | "failed" | "in_progress";
         /**
          * PassageType
          * @enum {string}
@@ -495,6 +592,7 @@ export interface components {
             redactions: components["schemas"]["Redaction"][];
             /** Error */
             error: string | null;
+            comparison: components["schemas"]["Comparison"] | null;
         };
         /**
          * RecentQuestions
@@ -512,6 +610,23 @@ export interface components {
          * @enum {string}
          */
         Redaction: "card_number" | "iban";
+        /**
+         * ReplyType
+         * @description `clarification`: the reply asks which product was meant, and offers `options`.
+         *     `comparison`: the reply is a table, sent as `comparison` and `row` events.
+         * @enum {string}
+         */
+        ReplyType: "answer" | "clarification" | "comparison";
+        /**
+         * RowEvent
+         * @description One attribute of a comparison, with one cell per card.
+         */
+        RowEvent: {
+            /** Attribute */
+            attribute: string;
+            /** Cells */
+            cells: components["schemas"]["ComparisonCell"][];
+        };
         /**
          * SavedPassage
          * @description A passage as saved in its snapshot: what a citation opens.
@@ -713,14 +828,22 @@ export interface components {
              */
             score: number;
         };
-        /** SourcesEvent */
+        /**
+         * SourcesEvent
+         * @description Every source given to the model so far; a later event replaces an earlier one.
+         */
         SourcesEvent: {
             /** Sources */
             sources: components["schemas"]["Source"][];
         };
-        /** StatusEvent */
+        /**
+         * StatusEvent
+         * @description The step being worked on. `query` is the model's own query when it searches again.
+         */
         StatusEvent: {
             stage: components["schemas"]["AnswerStage"];
+            /** Query */
+            query?: string | null;
         };
         /** TokenUsage */
         TokenUsage: {
@@ -728,6 +851,18 @@ export interface components {
             input_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+        };
+        /**
+         * ToolStep
+         * @description One tool the answer model used, and what it asked for.
+         */
+        ToolStep: {
+            /** Tool */
+            tool: string;
+            /** Detail */
+            detail: string;
+            /** Duration Ms */
+            duration_ms: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -876,6 +1011,39 @@ export interface operations {
             };
         };
     };
+    list_cards_api_snapshots__dataset_id__cards_get: {
+        parameters: {
+            query?: {
+                language?: "az" | "en" | "ru";
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_api_search_post: {
         parameters: {
             query?: never;
@@ -957,7 +1125,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`…, then `done` or `error`. Each `data` line is the JSON of the event's model. */
+            /** @description Server-sent events (text/event-stream): `message`, `status`, `sources`, `delta`… (or `comparison` and `row`… for a table), then `done` or `error`. Each `data` line is the JSON of the event's model. */
             200: {
                 headers: {
                     [name: string]: unknown;

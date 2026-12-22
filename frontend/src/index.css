@@ -154,13 +154,14 @@ button:disabled {
   border-left: 3px solid color-mix(in srgb, currentColor 20%, transparent);
 }
 
-/* Chart colors: categorical slots 1–5, chosen separately for light and dark surfaces. */
+/* Chart colors: categorical slots 1–6, chosen separately for light and dark surfaces. */
 :root {
   --series-1: #257de0;
   --series-2: #f47230;
   --series-3: #00b894;
   --series-4: #f2a600;
   --series-5: #ee7fac;
+  --series-6: #008a17;
   --grid: #e7e7e7;
   --axis: #c2c2c2;
   --hover: color-mix(in srgb, currentColor 6%, transparent);
@@ -174,6 +175,7 @@ button:disabled {
     --series-3: #00a888;
     --series-4: #d28e05;
     --series-5: #e24d8b;
+    --series-6: #0aac23;
     --grid: #303030;
     --axis: #474747;
   }
@@ -285,6 +287,70 @@ dialog.source blockquote {
 dialog.source .actions {
   align-items: center;
   justify-content: space-between;
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.5rem 0 0;
+}
+
+.options button {
+  border-radius: 1rem;
+  padding: 0.25rem 0.8rem;
+  font-size: 0.9rem;
+}
+
+/* Comparisons */
+.comparison {
+  overflow-x: auto;
+}
+
+.comparison table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.comparison th,
+.comparison td {
+  padding: 0.45rem 0.6rem;
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+  vertical-align: top;
+  min-width: 8rem;
+}
+
+.comparison tbody th {
+  font-weight: 600;
+  min-width: 6rem;
+}
+
+.comparison td.unknown {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.picker {
+  margin: 0 0 1.25rem;
+}
+
+.picker .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.picker select {
+  flex: 1 1 12rem;
+  min-width: 0;
+  font: inherit;
+  padding: 0.4rem 0.5rem;
+  border-radius: 0.4rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  background: Canvas;
+  color: inherit;
 }
 
 /* Interactions */
@@ -526,4 +592,18 @@ dialog.source .actions {
 
 .recent .more {
   margin-top: 0.6rem;
+}
+
+/* A stored comparison keeps its own even columns, not those of the table around it. */
+.recent .comparison table {
+  min-width: 0;
+}
+
+.recent .comparison th:nth-child(n) {
+  width: auto;
+  color: inherit;
+}
+
+.recent tr.detail .comparison td {
+  background: none;
 }

@@ -19,7 +19,7 @@ from abb_contracts.analytics import (
     RecentQuestion,
     RecentQuestions,
 )
-from abb_contracts.chat import Guardrail, Redaction
+from abb_contracts.chat import Comparison, Guardrail, Redaction, ReplyType
 
 router = APIRouter(tags=["analytics"])
 
@@ -32,7 +32,11 @@ _COUNTS = """
     count(*) FILTER (
         WHERE status = 'completed' AND answer_found IS FALSE
         AND guardrail IS DISTINCT FROM 'moderation'
+        AND reply_type IS DISTINCT FROM 'clarification'
     ) AS not_found,
+    count(*) FILTER (
+        WHERE status = 'completed' AND reply_type = 'clarification'
+    ) AS clarified,
     count(*) FILTER (WHERE status = 'completed' AND guardrail = 'moderation') AS declined,
     percentile_cont(0.5) WITHIN GROUP (
         ORDER BY extract(epoch FROM first_token_at - asked_at) * 1000
@@ -101,18 +105,22 @@ def _counts(row: Any) -> dict[str, Any]:
         "in_progress": row["in_progress"] or 0,
         "not_found": row["not_found"] or 0,
         "declined": row["declined"] or 0,
+        "clarified": row["clarified"] or 0,
         "median_first_text_ms": round(float(median)) if median is not None else None,
     }
 
 
 _DECLINED = Message.guardrail == Guardrail.MODERATION
+_CLARIFIED = Message.reply_type == ReplyType.CLARIFICATION
 OUTCOMES: dict[Outcome, ColumnElement[bool]] = {
     Outcome.ANSWERED: and_(Message.status == "completed", Message.answer_found.is_(True)),
     Outcome.NOT_FOUND: and_(
         Message.status == "completed",
         Message.answer_found.is_(False),
         Message.guardrail.is_distinct_from(Guardrail.MODERATION),
+        Message.reply_type.is_distinct_from(ReplyType.CLARIFICATION),
     ),
+    Outcome.CLARIFIED: and_(Message.status == "completed", _CLARIFIED),
     Outcome.DECLINED: and_(Message.status == "completed", _DECLINED),
     Outcome.STOPPED: Message.status == "interrupted",
     Outcome.FAILED: Message.status == "failed",
@@ -130,6 +138,8 @@ def outcome_of(message: Message) -> Outcome:
         return Outcome.FAILED
     if message.guardrail == Guardrail.MODERATION:
         return Outcome.DECLINED
+    if message.reply_type == ReplyType.CLARIFICATION:
+        return Outcome.CLARIFIED
     return Outcome.ANSWERED if message.answer_found else Outcome.NOT_FOUND
 
 
@@ -175,4 +185,5 @@ def _recent(message: Message) -> RecentQuestion:
         cited_passage_ids=message.cited_passage_ids,
         redactions=[Redaction(value) for value in message.redactions],
         error=message.error,
+        comparison=Comparison.model_validate(message.comparison) if message.comparison else None,
     )
