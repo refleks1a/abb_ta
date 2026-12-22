@@ -31,6 +31,40 @@ from abb_rag.retrieval import as_source, merged, nearest
 TABLES_PER_PAGE = 2  # a card page's summary and its tariffs
 CLOSEST_PER_CARD = 4
 MAX_ATTRIBUTES = 12
+# The rows of a comparison that names none. Left to choose, the model sometimes forgot the
+# interest rate. A row that no card has a value for is then left out.
+STANDARD_ROWS: dict[Language, tuple[str, ...]] = {
+    "az": (
+        "Qiymət / xidmət haqqı",
+        "Kredit limiti",
+        "İllik faiz dərəcəsi",
+        "Güzəşt müddəti",
+        "Taksit",
+        "Nağdlaşdırma komissiyası",
+        "Keşbek və bonuslar",
+        "Kartın etibarlılıq müddəti",
+    ),
+    "en": (
+        "Price / service fee",
+        "Credit limit",
+        "Annual interest rate",
+        "Grace period",
+        "Installments",
+        "Cash withdrawal fee",
+        "Cashback and bonuses",
+        "Card validity",
+    ),
+    "ru": (
+        "Стоимость / обслуживание",
+        "Кредитный лимит",
+        "Годовая процентная ставка",
+        "Льготный период",
+        "Рассрочка",
+        "Комиссия за снятие наличных",
+        "Кэшбэк и бонусы",
+        "Срок действия карты",
+    ),
+}
 # A whole cell that only says the value is missing; it may even cite where it is missing.
 _ABSENT = re.compile(
     r"(not (stated|specified|mentioned|found|available|listed|provided)|n/?a|null|[-–—]"
@@ -114,7 +148,7 @@ def comparison_prompt(
             zip(evidence.cards, evidence.by_card, strict=True), 1
         )
     ]
-    wanted = "; ".join(attributes[:MAX_ATTRIBUTES]) or "(none named)"
+    wanted = "; ".join(attributes[:MAX_ATTRIBUTES] or STANDARD_ROWS[language])
     names = ", ".join(card.name(language) for card in evidence.cards)
     count = f"The table compares {len(evidence.cards)} cards, one cell each: {names}"
     asked = f"Question: {question}\n{answer_in(shown_language)}"
@@ -184,9 +218,13 @@ def _fits(attribute: str, value: str) -> bool:
 class RowReader:
     """Turns the streamed `{"rows": [...]}` into checked rows, each as soon as it closes."""
 
-    def __init__(self, evidence: CardEvidence, language: Language) -> None:
+    def __init__(
+        self, evidence: CardEvidence, language: Language, skip_unknown: bool = False
+    ) -> None:
+        """`skip_unknown` leaves out rows without any value, when nobody asked for them."""
         self.evidence = evidence
         self.language = language
+        self.skip_unknown = skip_unknown
         self._pending = ""
         self._in_rows = False
         self._decoder = json.JSONDecoder()
@@ -207,6 +245,9 @@ class RowReader:
                 break
             self._pending = self._pending[end:]
             row = checked_row(data, self.evidence, self.language)
-            if row is not None:
-                rows.append(row)
+            if row is None:
+                continue
+            if self.skip_unknown and not any(cell.cited_passage_ids for cell in row.cells):
+                continue
+            rows.append(row)
         return rows

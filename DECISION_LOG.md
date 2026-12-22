@@ -588,6 +588,21 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Tests ignore the developer's `.env`. Adding the Firebase settings there would otherwise have changed what the tests check.
 - **Follow-up** — Day 6: usage limits per IP address and account, since a guest ID can be replaced by clearing the browser's storage; `/api/search` stays open until then. Add the hosted address to Firebase's authorized domains.
 
+## 2026-12-22 — Review of Days 1 to 4b before Day 5
+
+- **Context and evidence** — Everything so far was checked again: a fresh clone through every CI step, a clean Docker start without `.env`, a scan of all commits for keys, dependency audits, the brief line by line, the answers with the real model, 25 people at once, and the failure conversations with accounts on.
+- **Decision or observation** —
+  - **Held up:** the clone passes; a stack without accounts is healthy in 48 s and answers from a small export; no key or email is in 43 commits; the npm audit is clean; every requirement of the brief is met.
+  - **Fixed:**
+    - the page sent no protective headers, which matters since it has a sign-in: it can no longer be framed by another site, and private responses are not cached. Built files are cached for a year and the page is always checked, so a release never mixes old and new files;
+    - a comparison that names no attribute sometimes lacked the interest rate (2 of 9 five-card runs today). Code now names eight standard rows and leaves out those no card has a value for;
+    - when the handover after sign-in failed, the page still showed a guest. It now shows the account and tries the handover again on the next visit.
+  - **Known and accepted:** Pillow 13.0.0 has CVE-2026-137940, without a fixed release. Only the scraper uses it, through pdfplumber, and it is in neither Docker image.
+- **Results** — 24 of 24 comparisons as expected after the change, and no row lost in 480; the full run just before it gave 233 of 234. 25 people, 50 questions: none failed, median 2.6 s.
+- **Follow-up** —
+  - Day 6: a full content security policy, tested with the hosted sign-in; update Pillow when a fix is out.
+  - "Thanks!" is answered with "the uploaded data doesn't contain an answer". Harmless, but unfriendly.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

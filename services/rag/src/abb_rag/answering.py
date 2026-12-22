@@ -559,7 +559,7 @@ class _Answer:
             {"role": "system", "content": COMPARISON_PROMPT},
             {"role": "user", "content": prompt},
         ]
-        reader = RowReader(evidence, self.language)
+        reader = RowReader(evidence, self.language, skip_unknown=not attributes)
         cited: list[UUID] = []
         stream = self.service.model.stream(
             messages, (), self.request.safety_identifier, table_schema(len(evidence.cards))

@@ -9,7 +9,13 @@ import pytest
 from abb_contracts.chat import Source
 from abb_contracts.snapshots import CardType, PassageType
 from abb_rag.cards import Card, build_catalog
-from abb_rag.comparison import CardEvidence, RowReader, table_schema
+from abb_rag.comparison import (
+    STANDARD_ROWS,
+    CardEvidence,
+    RowReader,
+    comparison_prompt,
+    table_schema,
+)
 
 SITE = "https://abb-bank.az"
 
@@ -142,3 +148,27 @@ def test_a_price_must_be_an_amount(
     text = _table({"attribute": attribute, "card_1": f"{cell} [1]", "card_2": None})
     [row] = RowReader(evidence, "en").feed(text)
     assert row.cells[0].text == (cell if kept else "Not found in the uploaded data")
+
+
+def test_a_row_nobody_asked_for_is_left_out_when_no_card_has_a_value(
+    evidence: CardEvidence,
+) -> None:
+    text = _table(
+        {"attribute": "Rate", "card_1": "22% [1]", "card_2": None},
+        {"attribute": "Lounge", "card_1": None, "card_2": None},
+    )
+    rows = RowReader(evidence, "en", skip_unknown=True).feed(text)
+    assert [row.attribute for row in rows] == ["Rate"]
+    assert len(RowReader(evidence, "en").feed(text)) == 2  # asked for: shown as unknown
+
+
+def test_a_comparison_that_names_nothing_asks_for_the_standard_rows(
+    evidence: CardEvidence,
+) -> None:
+    prompt = comparison_prompt("Compare", [], evidence, "en", "en")
+    assert (
+        "Requested attributes: Price / service fee; Credit limit; Annual interest rate;" in prompt
+    )
+    named = comparison_prompt("Compare", ["Lounge"], evidence, "en", "en")
+    assert "Requested attributes: Lounge\n" in named
+    assert len({len(rows) for rows in STANDARD_ROWS.values()}) == 1

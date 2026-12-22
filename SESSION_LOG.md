@@ -4,7 +4,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 
 ## 2026-12-22 — Day 4b: accounts with guest mode, checked with a real sign-in
 
-- **Resume here.** Day 5: "Refresh from ABB", the retrieval comparison, OpenTelemetry and Prometheus. One Day 4b check is left: the user signs in from a second browser and reads a conversation there.
+- **Resume here.** Day 5: "Refresh from ABB", the retrieval comparison, OpenTelemetry and Prometheus. The second-browser check passed (Safari), and a review of everything so far is in the decision log.
 - **Work completed.**
   - **Firebase:** project `abb-assistant` (free plan) with Google and Email/Password sign-in, set up in the user's console with their agreement. Its public config and the operator's account ID are in the local `.env`, not in Git.
   - **API:** `identity.py` (tokens, guests, roles), `routes/accounts.py`, migration 0005 (`owner`, `claimed_guests`), and owner checks on every conversation.

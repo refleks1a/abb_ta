@@ -53,7 +53,8 @@ export function SignIn({
     try {
       await action()
       if (signsIn) {
-        await handOver()
+        // Signed in either way: a handover that failed is tried again on the next visit.
+        await handOver().catch(() => undefined)
         onSignedIn()
       } else setSent(true)
     } catch (error) {

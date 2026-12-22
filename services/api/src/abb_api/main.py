@@ -11,6 +11,7 @@ from abb_api.chat import sweep_stale
 from abb_api.config import Settings, get_settings
 from abb_api.db import create_engine, create_sessionmaker
 from abb_api.errors import handle_database_outages
+from abb_api.headers import BrowserHeaders
 from abb_api.identity import GoogleKeys, KeySource, TokenVerifier
 from abb_api.migrate import head_revision
 from abb_api.rag_client import RagClient, create_http_client
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None, keys: KeySource | None = None) 
         if resolved.firebase_project_id
         else None
     )
+    app.add_middleware(BrowserHeaders)
     handle_database_outages(app)
     app.include_router(health.router)
     app.include_router(snapshots.router, prefix="/api")

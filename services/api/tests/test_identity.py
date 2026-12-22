@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -152,3 +153,22 @@ def test_half_a_firebase_config_stops_the_start() -> None:
     with pytest.raises(ValueError, match="all four"):
         Settings(database_url=URL, firebase_project_id="p")
     assert not Settings(database_url=URL, firebase_project_id="").accounts_enabled
+
+
+async def test_the_page_cannot_be_framed_and_caches_are_told_apart(tmp_path: Path) -> None:
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<title>page</title>")
+    (tmp_path / "assets" / "index-abc.js").write_text("1")
+    app = create_app(Settings(database_url=URL, static_dir=tmp_path))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://api"
+    ) as api:
+        page, asset = await api.get("/"), await api.get("/assets/index-abc.js")
+        me, gone = await api.get("/api/me"), await api.get("/assets/index-old.js")
+    assert page.headers["cache-control"] == "no-cache"
+    assert "immutable" in asset.headers["cache-control"]
+    assert (me.headers["cache-control"], gone.headers["cache-control"]) == ("no-store", "no-store")
+    for response in (page, asset, me, gone):
+        assert response.headers["x-frame-options"] == "DENY"
+        assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+        assert response.headers["x-content-type-options"] == "nosniff"
