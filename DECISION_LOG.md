@@ -582,6 +582,8 @@ These entries record choices made before implementation. The checks in the last 
 - **Results** —
   - **Tests:** 37 new, with tokens signed by a key made in the tests: forged, expired, for another project, unsigned, wrong algorithm; every pairing of owner and visitor; the handover; both roles; and running without accounts.
   - **Free plan:** Firebase's current documentation limits it to 3,000 daily active users for Google and email sign-in; older pages state more.
+  - **Real sign-in, in Chrome:** a guest's conversation moved to a Google account, the guest ID was retired, and no email is in the database.
+  - **Found in that check:** a refused upload replaced the working dataset in the browser. The earlier one is now put back.
   - **Page weight:** guests download 80 kB; Firebase adds 35 kB when sign-in opens.
 - **Practice to keep or change** — Tests ignore the developer's `.env`. Adding the Firebase settings there would otherwise have changed what the tests check.
 - **Follow-up** — Day 6: usage limits per IP address and account, since a guest ID can be replaced by clearing the browser's storage; `/api/search` stays open until then. Add the hosted address to Firebase's authorized domains.

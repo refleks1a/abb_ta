@@ -114,7 +114,8 @@ export function Dataset({
 }) {
   const [phase, setPhase] = useState<Phase>({ state: 'loading' })
   const input = useRef<HTMLInputElement>(null)
-  const stored = phase.state === 'stored' ? phase.dataset : undefined
+  // A dataset stays in use when a later upload was refused.
+  const stored = phase.state === 'stored' || phase.state === 'error' ? phase.dataset : undefined
   const { snapshot, missing } = useSnapshot(stored?.meta.datasetId)
 
   useEffect(() => {
@@ -129,7 +130,8 @@ export function Dataset({
     onReady(snapshot?.status === 'ready' ? snapshot.dataset_id : null)
   }, [snapshot, onReady])
 
-  const index = useCallback(async (dataset: Recovered) => {
+  /** `previous` is the dataset this one replaces in the browser, if any. */
+  const index = useCallback(async (dataset: Recovered, previous?: Recovered) => {
     setPhase({ state: 'working', step: 'Sending to the server for indexing…' })
     try {
       const created = await uploadSnapshot(dataset.gzip)
@@ -137,18 +139,23 @@ export function Dataset({
       updateMeta(meta)
       setPhase({ state: 'stored', dataset: { ...dataset, meta } })
     } catch (error) {
-      setPhase({ state: 'error', message: errorText(error), dataset })
+      if (error instanceof ApiError && error.status === 403) {
+        // The server will not take this file, so it must not push out one that works.
+        if (previous) saveDataset(previous.meta, previous.gzip)
+        else removeDataset()
+        setPhase({ state: 'error', message: errorText(error), dataset: previous })
+      } else setPhase({ state: 'error', message: errorText(error), dataset })
     }
   }, [])
 
   const choose = useCallback(
-    async (file: File) => {
+    async (file: File, previous?: Recovered) => {
       try {
         setPhase({ state: 'working', step: `Reading and compressing ${file.name}…` })
         const { meta, gzipBytes } = await prepare(file)
         setPhase({ state: 'working', step: 'Saving to browser storage…' })
         const saved = saveDataset(meta, gzipBytes)
-        await index({ meta: saved, gzip: gzipBytes, verified: true })
+        await index({ meta: saved, gzip: gzipBytes, verified: true }, previous)
       } catch (error) {
         setPhase({ state: 'error', message: errorText(error) })
       }
@@ -172,7 +179,7 @@ export function Dataset({
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0]
-          if (file) void choose(file)
+          if (file) void choose(file, stored?.verified ? stored : undefined)
           event.target.value = ''
         }}
       />
@@ -207,7 +214,7 @@ export function Dataset({
   // Offer to send the stored copy when it is intact and the last attempt did not produce a
   // snapshot (never sent, sending failed, indexing failed, or the server lost it).
   const canIndex =
-    dataset.verified && (phase.state === 'error' || missing || indexFailed || !meta.datasetId)
+    dataset.verified && (missing || indexFailed || !meta.datasetId)
   return (
     <>
       {phase.state === 'error' && <p className="error">{phase.message}</p>}

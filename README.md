@@ -4,12 +4,13 @@ A web app that answers questions about ABB Bank using text scraped from its offi
 website. The chat answers only from the uploaded data and cites the saved source
 passages. Every question and answer is stored with timestamps and shown in charts.
 
-> **Status:** Day 4 complete. A real export is uploaded in the browser, kept
+> **Status:** Day 4b (accounts) built. A real export is uploaded in the browser, kept
 > in local storage and indexed. The chat answers from it with checked citations, using hybrid
 > search across the Azerbaijani, English and Russian pages, behind three guardrails, and
 > every question is charted and listed. Follow-ups are understood, and cards can be compared
 > side by side. Branches and ATMs are found by area or by the user's shared location.
-> Accounts are next; see the [roadmap](./ROADMAP.md).
+> Accounts with guest mode are optional. Refreshing from ABB and the retrieval experiments are
+> next; see the [roadmap](./ROADMAP.md).
 
 ## How it fits together
 

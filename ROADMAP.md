@@ -85,6 +85,8 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 - **Server checks:** the API verifies Firebase ID tokens and conversation ownership, and stores only the Firebase user ID. The Firebase code loads only when sign-in opens. Without Firebase settings, as in local runs, everything stays open.
 
 - [ ] **Acceptance check.** Ask as a guest, sign up, and read that conversation in a second browser. A non-operator can upload the current export and chat, but cannot index a different one or see other people's questions. An operator sees everyone's questions.
+  - **Checked 2026-12-22 in Chrome, all but the second browser.** A question asked as a guest moved to the account after a real Google sign-in, and could be read there while the browser held no dataset. As a normal account, the current export opened the chat and a different one was refused, leaving the working dataset in place. After its ID was added to `APP_OPERATOR_IDS`, the same account saw all 25 stored questions, those from before accounts included.
+  - **Still to do:** sign in from a second browser and read the same conversation. It needs the user's own sign-in.
 
 ## Day 5 — Complete refresh and measure the retrieval choices
 

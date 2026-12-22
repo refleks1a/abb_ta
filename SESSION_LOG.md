@@ -2,6 +2,21 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Day 4b: accounts with guest mode, checked with a real sign-in
+
+- **Resume here.** Day 5: "Refresh from ABB", the retrieval comparison, OpenTelemetry and Prometheus. One Day 4b check is left: the user signs in from a second browser and reads a conversation there.
+- **Work completed.**
+  - **Firebase:** project `abb-assistant` (free plan) with Google and Email/Password sign-in, set up in the user's console with their agreement. Its public config and the operator's account ID are in the local `.env`, not in Git.
+  - **API:** `identity.py` (tokens, guests, roles), `routes/accounts.py`, migration 0005 (`owner`, `claimed_guests`), and owner checks on every conversation.
+  - **RAG service:** `reuse_only` on uploads.
+  - **Frontend:** `SignIn.tsx`, `Account.tsx`, `MyConversations.tsx`, `session.ts`, `firebase.ts` (its own chunk). `Chat.tsx` was split into `turns.ts` and `TurnView.tsx`.
+  - **Tests:** 318 (37 new).
+- **Decisions.** See the [decision log](./DECISION_LOG.md): accounts.
+- **Failures and recovery.** A refused upload replaced the working dataset in the browser; found in the acceptance check and fixed.
+- **Open items.**
+  - `scripts/check_retrieval.py` still works with accounts on, because `/api/search` is open until the usage limits of Day 6.
+  - Conversations from before accounts have no owner; only an operator's table shows them.
+
 ## 2026-12-22 — Four fixes after a live demonstration
 
 - **Resume here.** As in the entry below: Day 4b needs the user's Firebase project; Day 5 does not.
