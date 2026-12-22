@@ -39,8 +39,24 @@ uv run python scripts/check_retrieval.py --mode dense    # the dense baseline
 ```
 
 On 2026-12-22, hybrid search found the evidence for 22 of 22 dev cases and dense search for
-13 (see the [decision log](../DECISION_LOG.md)). Tune on `dev` only; the `holdout` split is
+13 (see the [decision log](../DECISION_LOG.md)). After a refresh the scripts still use the
+snapshot of this export, found by its checksum. Tune on `dev` only; the `holdout` split is
 for the final check on Day 6.
+
+## Comparisons
+
+`scripts/compare.py` answers every dev case with each option, side by side on the frozen
+snapshot, and has a judge model grade the answers against the `expected` facts:
+
+```bash
+uv run --env-file .env python scripts/compare.py retrieval           # dense or hybrid search
+uv run --env-file .env python scripts/compare.py models --runs 2     # answer models
+```
+
+Each takes under a minute and writes `results/<date>-<experiment>.json`: the commit, the
+snapshot's checksum, the models, the prompt version and search settings, a summary, and every
+answer with its grade and the judge's reason. What came out is in the
+[decision log](../DECISION_LOG.md).
 
 ## Conversations
 

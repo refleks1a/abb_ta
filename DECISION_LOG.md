@@ -597,11 +597,73 @@ These entries record choices made before implementation. The checks in the last 
     - the page sent no protective headers, which matters since it has a sign-in: it can no longer be framed by another site, and private responses are not cached. Built files are cached for a year and the page is always checked, so a release never mixes old and new files;
     - a comparison that names no attribute sometimes lacked the interest rate (2 of 9 five-card runs today). Code now names eight standard rows and leaves out those no card has a value for;
     - when the handover after sign-in failed, the page still showed a guest. It now shows the account and tries the handover again on the next visit.
-  - **Known and accepted:** Pillow 13.0.0 has CVE-2026-137940, without a fixed release. Only the scraper uses it, through pdfplumber, and it is in neither Docker image.
+  - **Known and accepted:** Pillow 13.0.0 has CVE-2026-137940, without a fixed release. Only the scraper uses it, through pdfplumber. (At the time it was in no Docker image; the `refresh` image of Day 5 contains it. That container accepts no connections and reads PDFs from the bank's own site.)
 - **Results** — 24 of 24 comparisons as expected after the change, and no row lost in 480; the full run just before it gave 233 of 234. 25 people, 50 questions: none failed, median 2.6 s.
 - **Follow-up** —
   - Day 6: a full content security policy, tested with the hosted sign-in; update Pillow when a fix is out.
   - "Thanks!" is answered with "the uploaded data doesn't contain an answer". Harmless, but unfriendly.
+
+## 2026-12-22 — Refresh from ABB: a worker that asks for work, and a guard against a bad crawl
+
+- **Context and evidence** — The roadmap asks for a refresh that runs in the background, reports progress, is not started twice, and never harms the data in use. A crawl takes 25 minutes to over an hour, depending on how fast the bank's site answers.
+- **Decision or observation** —
+  - **The crawl runs in its own container.** It asks the RAG service for work over HTTP and hands back the export, so it needs no database access and nothing connects to it. On Cloud Run the same command becomes a job.
+  - **One at a time, held by the database:** a unique index allows one active job, so two clicks at once still start one.
+  - **A silent worker is a failed refresh.** The worker reports every few seconds; after two minutes without a report the job is marked failed.
+  - **A crawl that lost much is refused.** The new export must hold at least 80% of the current pages, and of the branches and ATMs. Otherwise a site outage would replace good data with little.
+  - **The export of each snapshot is kept,** compressed, so the page can fetch the current one, and a visitor needs no file.
+- **Results** —
+  - **Interrupted, in the browser:** the worker was killed during a crawl. After two minutes the page said that the refresh failed and the data in use had not changed; an earlier conversation's citation still opened.
+  - **The database was restarted during a crawl:** the refresh carried on.
+- **Practice to keep or change** — Judge a crawl by comparing it with the last good one, not only by whether it ended without an error.
+- **Follow-up** — Day 6: run it as a Cloud Run Job.
+
+## 2026-12-22 — Hybrid search and gpt-6-luna stay, now with measurements
+
+- **Context and evidence** — Both were chosen on early evidence. `scripts/compare.py` answered the 22 dev cases with each option, everything else fixed, on the frozen snapshot, in shuffled order side by side. gpt-6.1-terra graded the answers against the expected facts without being told which option wrote them. Full records: [retrieval](./eval/results/2026-12-22-retrieval.json), [models](./eval/results/2026-12-22-models.json).
+- **Decision or observation** —
+
+  | Search (66 answers each) | Evidence in top 5 | Evidence seen | Evidence cited | Correct | First words, median | Tokens in |
+  |---|---|---|---|---|---|---|
+  | Dense only | 33 | 42 | 44 | 48 | 1.0 s | 3,215 |
+  | **Hybrid** | 45 | 66 | 66 | 66 | 1.3 s | 3,119 |
+
+  | Model (44 answers each) | Correct | First words, median | 90th percentile | Cost of 1,000 answers |
+  |---|---|---|---|---|
+  | **gpt-6-luna** | 44 | 1.3 s | 2.9 s | $0.34 |
+  | gpt-6-luna, low reasoning | 43 | 0.9 s | 2.0 s | $0.33 |
+  | gpt-5.4-mini | 42 | 1.3 s | 1.6 s | $2.29 |
+  | gpt-6.1-terra | 44 | 1.7 s | 2.6 s | $3.05 |
+  | gpt-6.2-sol, low reasoning | 44 | 1.2 s | 1.4 s | $6.26 |
+
+  - **Hybrid stays the default.** Dense search costs 18 more wrong answers of 66 and saves 0.3 s.
+  - **gpt-6-luna stays the default.** Models at 7 to 18 times the price got no more right. One or two answers of 44 are within chance.
+- **One failure looked into** — "Bankın VÖEN-i nədir?" (the bank's tax number). Dense search does not have the passage in its first 50: the nearest are ATMs with "CNV" or "YEV" in their names, as an abbreviation carries little meaning to compare. The bank's details row matches the word exactly, and hybrid search ranks it third. SWIFT code, head office and welcome bonus fail the same way.
+- **What to keep in mind when reading this** —
+  - **The dev cases were tuned on,** for hybrid search and for the prompt with gpt-6-luna. That favours both; the `holdout` cases on Day 6 are the fair test.
+  - **Three expected answers were reworded after a first run,** because they asked for more than the question did: a postcode, a POS terminal in a question about ATMs, and one definition of an eSIM. Graded with the original wording, hybrid gets 61 of 66 and dense 45; the models get 38 to 42 of 44, gpt-6-luna 40.
+  - **Reasoning went through another API** (Responses), so its shorter wait may come from the API and not from the reasoning.
+- **Found on the way** — Under the first run, 12 dense answers failed with "database unavailable". PostgreSQL's parallel searches share memory, and Docker gives a container 64 MB, which ran out with eight people searching at once. Compose now gives it 256 MB; there were no failures after that.
+- **Follow-up** — The re-ranker is still to be compared. Day 6: the `holdout` cases, and the shared memory of Cloud SQL.
+
+## 2026-12-22 — Azerbaijani typed without its own letters
+
+- **Context and evidence** — Many people write "Bankin VOEN-i nedir?". The ten Azerbaijani dev questions, typed that way, reached their evidence 6 times of 10, against 10 of 10 as written.
+- **Decision or observation** — The keyword index and the question are both compared without ç, ə, ğ, ı, ö, ş and ü. Migration 0005 rewrites the index of existing snapshots; embeddings are untouched.
+- **Results** — 9 of 10 without the letters. As written, all 19 single dev questions still find their evidence, with 14 instead of 13 in the top five. The one still missed asks for the longest mortgage term.
+- **Practice to keep or change** — One question seemed lost by the change: "UPT ilə neçə ölkəyə pul göndərmək olar?". The same sentence had come first from the bank's other UPT page, which the label did not list. Look at what replaced a missing passage before calling it a loss. The label now lists both pages.
+
+## 2026-12-22 — Traces and metrics that never hold what was said
+
+- **Context and evidence** — When an answer is slow or wrong, the operator needs to see which step was. The rule from Day 2 stands: operational data holds no conversation text.
+- **Decision or observation** —
+  - **One trace per question, across both services:** moderation, embedding, keyword and dense search, each model call and tool. Each stored question keeps its trace ID. Indexing a snapshot has a trace too.
+  - **Only names, counts, times and passage IDs.** An error is recorded by its kind, because its message could quote the question.
+  - **Any OpenTelemetry receiver:** set `OTEL_EXPORTER_OTLP_ENDPOINT`. Without it nothing is sent.
+  - **Metrics on a port of their own** (9100 in each container), which is not published. Requests are counted by route pattern, never by address, which would make a new series for every conversation.
+- **Results** — Tests check the steps and their order, and that the question, the answer, the search words and a shared position appear nowhere in the spans. Checked live with a local receiver: an answer, a comparison and a stopped answer.
+- **Practice to keep or change** — A stream leaves its context at every `yield`, so the steps of an answer are given their parent by hand.
+- **Follow-up** — Day 6: send them to Google Cloud and find the trace of a question asked on the hosted app.
 
 ## Entry template
 

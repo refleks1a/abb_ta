@@ -64,6 +64,11 @@ Ask where a branch, ATM or payment terminal is, by district, town, metro station
 features, straight from the bank's list. A shared location is used for that one question. It is
 not stored, logged or sent to OpenAI, and neither is the list it produced.
 
+**Refresh from ABB** collects the bank's site again in the background, which takes from 25
+minutes to over an hour. The data in use stays until the new data is indexed. Then the page
+offers it for new chats, and earlier conversations keep the data they were answered from. A
+crawl that fails, or that comes back with much less than before, changes nothing.
+
 A citation opens the passage as it was collected. **Stop** ends an answer, which is then
 recorded as interrupted. **Interactions** charts every question by outcome, and
 **Recent questions** lists them with their answers, filtered by outcome. Answers use
@@ -92,12 +97,15 @@ Three guardrails apply to every question:
 | `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |
 | `GET /api/conversations`, `GET /api/conversations/{id}` | The caller's own conversations, latest first, and one of them in full |
 | `GET /api/me`, `POST /api/me/claim` | Who the caller is; move a guest's conversations (`X-Guest-Id`) to the account that is signed in |
-| `GET /api/config`, `GET /api/export` | The page's public settings; the current export, when one is offered |
+| `GET /api/config` | The page's public settings |
+| `GET /api/snapshots/{id}/export` | The export a snapshot was made from, for a browser that does not have it |
+| `POST /api/refresh`, `GET /api/refresh` | Collect the bank's site again in the background; its progress. Operators only |
 | `GET /api/analytics/interactions` | Questions per `hour` or `day` in time zone `tz` over the last `days`, by outcome |
 | `GET /api/messages` | Stored questions and answers, newest first: `limit` (1–100), `before` (the previous page's `next_before`), any number of `outcome` filters |
 
 The brief asks for a Docker image and for microservices, so each service has its own image:
-`api` (which also serves the React build) and `rag`. Compose starts both with Postgres
+`api` (which also serves the React build), `rag`, and `refresh`, the worker that collects the
+site. Compose starts them with Postgres
 (`pgvector/pgvector:pg17`) in one command.
 
 The database is published on `127.0.0.1:5433` so it doesn't clash with a local
@@ -115,7 +123,7 @@ run. With the four `APP_FIREBASE_*` settings in `.env`:
   any device can read them. Asking more needs the same dataset uploaded in that browser.
 - **Operators**, listed in `APP_OPERATOR_IDS`, also see everyone's questions, the chart and the
   service sections, and are the only ones who can index a new export. Anyone can upload an
-  export that is already indexed; `APP_EXPORT_FILE` offers one for download.
+  export that is already indexed, and the page can fetch the current one for them.
 
 To set it up: create a [Firebase](https://console.firebase.google.com) project; under
 Authentication, turn on Google and Email/Password, and add `127.0.0.1` to the authorized
@@ -125,10 +133,21 @@ from the menu into `APP_OPERATOR_IDS`, and run `docker compose up -d`.
 The server checks each sign-in token against Google's public keys. It stores the account ID,
 never an email or a name, and only a hash of a guest's ID.
 
+### Traces and metrics (optional)
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` in `.env` to send traces to any OpenTelemetry receiver. One
+trace follows a question through both services and shows how long each step took. Each stored
+question keeps its trace ID. Both services also serve Prometheus metrics inside the Compose
+network, on port 9100. Neither holds questions, answers, accounts or positions.
+
+```bash
+docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:9100/metrics').read().decode())"
+```
+
 ## Scrape abb-bank.az
 
 ```bash
-uv run abb-scrape --out data/exports/abb.json                       # whole site, ~25 min
+uv run abb-scrape --out data/exports/abb.json                       # whole site, 25 min or more
 uv run abb-scrape --out data/exports/trial.json --languages az --limit 40
 uv run abb-scrape --out data/exports/one.json --no-documents --url https://abb-bank.az/ferdi/kartlar/kredit-kartlari/tamkart-visa-classic
 ```
@@ -181,3 +200,4 @@ To check retrieval on the labeled cases against the running stack:
 `uv run python scripts/check_retrieval.py`.
 To check the answers themselves with the real model (about $0.02 a run):
 `uv run --env-file .env python scripts/check_answers.py`.
+To compare search methods or answer models: `scripts/compare.py` ([eval/README.md](./eval/README.md)).
