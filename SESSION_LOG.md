@@ -2,6 +2,30 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Day 4, checkpoint 2 done: follow-ups, "which card?", and card comparisons
+
+- **Resume here.** Day 4, checkpoint 3 (location): add `find_service_points` to the tools in `prompts.py` and `answering.py`, answering from `rag.service_points`. The design is in the roadmap's Day 4 and the architecture record. Then run the roadmap's Day 4 acceptance check. Snapshot `87e0ee80…` is still the one in use.
+- **Work completed.**
+  - **Contracts:** `PastTurn`, `ReplyType`, `ToolStep`, the `comparison` and `row` events, `compare` on questions, `CardList`, the `clarified` outcome.
+  - **RAG service:**
+    - `answer_model.py` (OpenAI client with tool calls), `prompts.py` (prompt version 3 and the tools), `cards.py` (the card list, from page URLs), `comparison.py` (evidence per card, checked rows);
+    - `answering.py` rewritten around the tool loop;
+    - `GET /v1/snapshots/{id}/cards`;
+    - settings `RAG_ANSWER_REASONING_EFFORT` (`none`) and `RAG_ANSWER_FOLLOWUP_PASSAGES` (4).
+  - **API:** migration 0004 (`reply_type`, `options`, `comparison`); the last three turns sent with each question; tool steps kept in `timings`; the last search in `resolved_query`.
+  - **Frontend:** `ComparePicker.tsx`, `ComparisonTable.tsx`, option buttons, a line for each step, the sixth chart series.
+  - **Evaluation:** `eval/conversations.jsonl` (17 conversations) and `scripts/check_answers.py`.
+  - **Tests:** 195 (41 new).
+- **Decisions.** See the [decision log](./DECISION_LOG.md): the bounded tool loop.
+- **Results.** 156 of 156 replies as expected over 3 runs, on cases that were tuned on. The conversation part of the Day 4 acceptance passed in Chrome.
+- **Failures and recovery.**
+  - **An English comparison came back in Russian,** seen only in Chrome: the comparison prompt did not state the language, and the script skipped tables. Both are fixed, and the case is now in the conversations.
+  - **A duplicate index in migration 0004** was caught before it ran; migration 0001 already has it.
+- **Open items.**
+  - **Test questions in the local database:** 12 from this session's checks, one failed by design (unknown card IDs), and 5 from the last. They show in the chart.
+  - **A comparison of one attribute** is sometimes answered in prose (3 of 30), correctly.
+  - **Location questions** are answered from passages until checkpoint 3, without distances.
+
 ## 2026-12-22 — Day 4, checkpoint 1 done: hybrid search, a 31-case evaluation set, prompt version 2
 
 - **Resume here.** Day 4, checkpoint 2 (conversation): the API sends the last 3 turns, and the answer model gets the tools (search again, list cards, ask which card, compare). The design and its measurements are in the [decision log](./DECISION_LOG.md); the plan's checkpoints are in the roadmap. Snapshot `87e0ee80…` is still the one in use.

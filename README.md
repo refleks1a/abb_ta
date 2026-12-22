@@ -4,11 +4,11 @@ A web app that answers questions about ABB Bank using text scraped from its offi
 website. The chat answers only from the uploaded data and cites the saved source
 passages. Every question and answer is stored with timestamps and shown in charts.
 
-> **Status:** Day 4, checkpoint 1 complete. A real export is uploaded in the browser, kept
+> **Status:** Day 4, checkpoint 2 complete. A real export is uploaded in the browser, kept
 > in local storage and indexed. The chat answers from it with checked citations, using hybrid
 > search across the Azerbaijani, English and Russian pages, behind three guardrails, and
-> every question is charted and listed. Follow-ups, comparisons and location questions are
-> next; see the [roadmap](./ROADMAP.md).
+> every question is charted and listed. Follow-ups are understood, and cards can be compared
+> side by side. Location questions are next; see the [roadmap](./ROADMAP.md).
 
 ## How it fits together
 
@@ -51,7 +51,11 @@ reuses the earlier vectors, so only new or changed passages are embedded.
 Once a snapshot is ready, **Ask** answers questions from it alone, citing the saved passages.
 Search combines keyword and embedding matches in every language, so an English question
 still finds a fact that only the Azerbaijani page states, and the answer says so.
-A citation opens the passage as it was collected. **Stop** ends an answer, which is then
+Follow-ups work ("and its interest rate?"): the last three turns go with each question. When
+the answer model needs more, it can search again, list the bank's cards, compare cards, or
+ask which product you mean, with buttons to answer. **Compare** puts two cards side by side,
+as does asking for it; a value the data does not state shows as "Not found in the uploaded
+data". A citation opens the passage as it was collected. **Stop** ends an answer, which is then
 recorded as interrupted. **Interactions** charts every question by outcome, and
 **Recent questions** lists them with their answers, filtered by outcome. Answers use
 `gpt-6-luna` by default; set `RAG_ANSWER_MODEL` in `.env` to change it. Each answer costs
@@ -72,9 +76,10 @@ Three guardrails apply to every question:
 | `POST /api/snapshots` | Upload an export (JSON, optionally `Content-Encoding: gzip`). 202 starts indexing; 200 means an identical snapshot already exists |
 | `GET /api/snapshots/{id}` | Status and progress: `indexing`, `ready` or `failed`, passages embedded, error |
 | `GET /api/snapshots` | All snapshots, newest first, and the default for new chats (the latest ready one) |
+| `GET /api/snapshots/{id}/cards` | The personal cards the snapshot describes, named in `language` (`az`, `en`, `ru`) |
 | `POST /api/search` | Passage search over a ready snapshot: `{"query": "…", "limit": 10, "mode": "hybrid"}`. `mode: "dense"` gives the embedding-only baseline |
 | `POST /api/conversations` | Start a conversation pinned to a ready snapshot: `{"dataset_id": "…"}` |
-| `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, `done` or `error`). `message` carries the question as stored; `done` carries a `replacement` when a guardrail changed the reply |
+| `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`, with `"compare": ["card id", "card id"]` to compare cards directly; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, or `comparison` and `row` for a table, then `done` or `error`). `message` carries the question as stored; `done` carries a `replacement` when a guardrail changed the reply |
 | `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |
 | `GET /api/analytics/interactions` | Questions per `hour` or `day` in time zone `tz` over the last `days`, by outcome |
 | `GET /api/messages` | Stored questions and answers, newest first: `limit` (1–100), `before` (the previous page's `next_before`), any number of `outcome` filters |
@@ -141,3 +146,5 @@ committed copies are out of date.
 To confirm OpenAI access: `uv run --env-file .env python scripts/check_openai.py`.
 To check retrieval on the labeled cases against the running stack:
 `uv run python scripts/check_retrieval.py`.
+To check the answers themselves with the real model (about $0.02 a run):
+`uv run --env-file .env python scripts/check_answers.py`.

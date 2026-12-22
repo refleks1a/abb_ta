@@ -470,6 +470,42 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Measure a model step before adding it to every request.
 - **Follow-up** — Checkpoint 2 builds the tool loop; Day 5 compares answer quality with reasoning on, through the Responses API, which allows reasoning with tools.
 
+## 2026-12-22 — Conversation: a bounded tool loop, with the decisions that must hold made in code
+
+- **Context and evidence** — Checkpoint 2 builds the design measured the same day (the entry above). The first full run against the real model gave the expected reply in 40 of 48 cases. Each failure was traced before anything was changed.
+- **Decision or observation** —
+  - **First search of a follow-up:** two searches, merged: the question alone (8 passages), and the question joined to all earlier questions (top 4). Measured on dev questions:
+
+    | Search | Follow-ups | Chains without the name | After a change of topic |
+    |---|---|---|---|
+    | Question alone | 2 of 3 | 0 of 3 | 76 of 76 |
+    | Joined to the previous question (the plan) | 3 of 3 | 0 of 3 | 38 of 76 |
+    | Joined to all earlier questions | 3 of 3 | 3 of 3 | 40 of 76 |
+    | Alone, plus the top 4 of joined to all | 3 of 3 | 3 of 3 | 76 of 76, by construction |
+
+  - **Tools:** `search`, `ask_which_product`, `list_cards`, `compare_cards`; at most two per question. Strict schemas make the model pick cards from the snapshot's real names, so names need no fuzzy matching.
+  - **Settled in code, because the prompt alone did not hold:**
+    - never ask "which one?" twice in a row; a clicked option is put back into the question it answers;
+    - a question that already names its product is not ambiguous, unless every option is a version of that one card (Platinum credit or debit);
+    - options must be products named somewhere, and the sentence itself is fixed text;
+    - after `list_cards` the model answers; before, it usually made a needless second search (3.6 s instead of 1.9 s).
+  - **Reply language:** stated to the model in every message. After a search in Azerbaijani it sometimes went on in Azerbaijani. Card names are left out when the language is worked out: "Qarabağ" made English questions look Azerbaijani.
+  - **Comparisons:** each card's evidence is gathered separately. The model writes one JSON object per line, so rows appear as they are written. A cell that cites no source of its own card, or only says "not stated", shows the fixed "Not found in the uploaded data".
+  - **History:** only turns that got a reply, and never a declined one. A stopped or failed question may not have been screened, and flagged text must not reach the model through the history.
+  - **Outcome:** "Asked which product" is counted apart from "not found". It takes color slot 6 (green, `#008a17` light, `#0aac23` dark); the validator passed all six in both modes.
+- **Results** —
+  - **`scripts/check_answers.py`** (22 dev cases and 17 conversations, 52 replies a run): 156 of 156 on the committed code, over 3 runs. The run before it gave 154: one missed fact, and one question about the weather answered with a fact about the card discussed before, which a prompt line fixed (12 of 12 since). These cases were tuned on; the holdout run is on Day 6.
+  - **Time to first words, median:** answered at once 1.3 s, asked which product 1.4 s, listed cards 2.0 s, compared cards 2.5 s, searched again 2.7 s, picker comparison 1.2 s. About three in four replies are answered at once.
+  - **Tokens:** about 3,200 in and 80 out per reply, roughly $0.0004.
+  - **Known variance:** a comparison of a single attribute was answered in prose instead of a table in 3 of 30 runs, correctly and with citations. Two comparison lines in about 40 tables were not valid rows and were skipped, with a warning in the log.
+- **Practice to keep or change** —
+  - Check in the browser as well as by script. The script skipped tables in its language check, and the browser showed an English comparison written in Russian.
+  - When a rule must always hold, decide it in code and leave the model the judgement.
+  - A failed label check can be the label: two correct answers cited FAQ entries the labels had missed. With them added, dense search finds 13 dev cases, not 12.
+- **Follow-up** —
+  - **Day 5:** compare with reasoning on, through the Responses API.
+  - **The site contradicts itself:** some summaries say a grace period of "60 months" where the tariffs say 60 days. A comparison then shows both values, each cited.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson
