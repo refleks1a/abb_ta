@@ -102,10 +102,18 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip().casefold()
 
 
+def generated_cases(split: str) -> list[dict[str, Any]]:
+    """Questions written from random passages (`make_cases.py`): "dev" or "holdout"."""
+    return load(EVAL / "generated" / f"{split}.jsonl")
+
+
 def holds_evidence(case: dict[str, Any], source: Source) -> bool:
-    """Whether a passage comes from an evidence page and contains its quote."""
+    """Whether a passage comes from an evidence page and contains its quote. A generated case
+    knows one page only, so there the same words on another page count too."""
+    anywhere = "generated" in case.get("tags", [])
     return any(
-        source.page_url == item["url"] and normalize(item["quote"]) in normalize(source.text)
+        (anywhere or source.page_url == item["url"])
+        and normalize(item["quote"]) in normalize(source.text)
         for item in case["evidence"]
         if item.get("quote")
     )

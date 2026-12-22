@@ -50,7 +50,10 @@ def create_app(settings: Settings | None = None, keys: KeySource | None = None) 
         if resolved.firebase_project_id
         else None
     )
-    app.add_middleware(BrowserHeaders)
+    app.add_middleware(
+        BrowserHeaders,
+        auth_domain=resolved.firebase_auth_domain if resolved.accounts_enabled else None,
+    )
     telemetry.instrument(app)
     handle_database_outages(app)
     app.include_router(health.router)

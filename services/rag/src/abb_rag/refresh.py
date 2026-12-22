@@ -33,7 +33,8 @@ async def start(session: AsyncSession) -> tuple[Refresh, bool]:
     running = await active(session)
     if running:
         return running, False
-    job = Refresh(id=uuid4(), stage=RefreshStage.QUEUED)
+    # By this service's clock, as silence is measured with it; the database's may differ.
+    job = Refresh(id=uuid4(), stage=RefreshStage.QUEUED, created_at=datetime.now(UTC))
     session.add(job)
     try:
         await session.commit()

@@ -22,6 +22,7 @@ from account_support import (
 )
 
 from abb_api.config import Settings
+from abb_api.headers import content_policy
 from abb_api.identity import GoogleKeys, KeysUnavailableError, TokenVerifier, guest_owner
 from abb_api.main import create_app
 
@@ -172,3 +173,16 @@ async def test_the_page_cannot_be_framed_and_caches_are_told_apart(tmp_path: Pat
         assert response.headers["x-frame-options"] == "DENY"
         assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
         assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_the_page_may_contact_only_what_it_needs() -> None:
+    alone, with_accounts = content_policy(None), content_policy("p.firebaseapp.com")
+    assert "script-src 'self';" in alone
+    assert "connect-src 'self';" in alone
+    assert "frame-src 'none'" in alone
+    assert "https://" not in alone
+    assert "script-src 'self' https://apis.google.com;" in with_accounts
+    assert "frame-src https://p.firebaseapp.com;" in with_accounts
+    for policy in (alone, with_accounts):
+        scripts = policy.split("script-src")[1].split(";")[0]
+        assert "unsafe" not in scripts

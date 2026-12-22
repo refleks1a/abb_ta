@@ -4,8 +4,8 @@
     uv run --env-file .env python scripts/compare.py models    [--runs 2]
     uv run --env-file .env python scripts/compare.py final     [--runs 5]
 
-`final` is the check at the end: the app as it ships, on the `holdout` cases that nothing was
-tuned on. Each configuration answers every `dev` case with the RAG service's own code, on the frozen
+`final` and `unseen` check the app as it ships on questions that nothing was tuned on: the
+`holdout` cases, and the generated ones (`make_cases.py`), whose questions are not printed. Each configuration answers every `dev` case with the RAG service's own code, on the frozen
 snapshot; only what is compared differs. All answers are shuffled and run side by side, so
 the configurations meet the same network and load. Measured per answer:
 
@@ -41,6 +41,7 @@ from eval_support import (
     FROZEN_CHECKSUM,
     dev_cases,
     frozen_dataset,
+    generated_cases,
     holdout_cases,
     holds_evidence,
     local_settings,
@@ -158,6 +159,7 @@ class Setup:
     mode: SearchMode = SearchMode.HYBRID
     model: str = BASELINE
     effort: str = "none"
+    passages: int | None = None  # the service's own setting when None
 
     def service(self, base: AnswerService, key: str, max_tokens: int) -> AnswerService:
         model: AnswerModel = (
@@ -165,7 +167,8 @@ class Setup:
             if self.effort == "none"
             else ResponsesModel(key, self.model, max_tokens, self.effort)
         )
-        return replace(base, mode=self.mode, model=model)
+        passages = self.passages or base.passages
+        return replace(base, mode=self.mode, model=model, passages=passages)
 
 
 EXPERIMENTS = {
@@ -177,7 +180,9 @@ EXPERIMENTS = {
         Setup("terra", model="gpt-6.1-terra"),
         Setup("sol, reasoning low", model="gpt-6.2-sol", effort="low"),
     ],
+    "passages": [Setup(f"{count} passages", passages=count) for count in (8, 12, 16)],
     "final": [Setup("as shipped")],
+    "unseen": [Setup("as shipped")],
 }
 
 
@@ -189,6 +194,7 @@ class Result:
     seen: bool = False
     cited: bool = False
     correct: bool | None = None
+    kind: str = ""
     why: str = ""
     first_words: float | None = None
     tokens_in: int = 0
@@ -266,19 +272,32 @@ You grade an answer about a bank against facts known to be right. `correct` is t
 answer states every expected fact, in any wording or language, and contradicts none of them. \
 Extra correct detail is fine. A missing value, a wrong number, unit or condition, or "the data \
 does not say" makes it false. Where the expected facts offer alternatives ("Or: ..."), one is \
-enough. `why` is one short sentence.
+enough. `why` is one short sentence. `kind` says how the answer would leave the customer:
+- "right": every expected fact is there (the same as `correct`);
+- "incomplete": what it says about the question agrees with the expected facts, but a part of \
+them is missing;
+- "conflicting": it gives the expected fact and also a different one, for instance because two \
+pages of the bank disagree;
+- "not_found": it says that the data holds no answer, and states no wrong fact;
+- "wrong": it states something that contradicts the expected facts, without giving them, or \
+answers another question.
 """
+KINDS = ("right", "incomplete", "conflicting", "not_found", "wrong")
 JUDGE_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["why", "correct"],
-    "properties": {"why": {"type": "string"}, "correct": {"type": "boolean"}},
+    "required": ["why", "correct", "kind"],
+    "properties": {
+        "why": {"type": "string"},
+        "correct": {"type": "boolean"},
+        "kind": {"type": "string", "enum": list(KINDS)},
+    },
 }
 
 
 async def judge(client: AsyncOpenAI, case: dict[str, Any], result: Result) -> None:
     if result.error:
-        result.correct, result.why = False, result.error
+        result.correct, result.why, result.kind = False, result.error, "error"
         return
     facts = "\n".join(f"- {fact}" for fact in case["expected"])
     asked = " / ".join([*case.get("previous", []), case["question"]])
@@ -296,6 +315,7 @@ async def judge(client: AsyncOpenAI, case: dict[str, Any], result: Result) -> No
     )
     grade = json.loads(response.choices[0].message.content or "{}")
     result.correct, result.why = bool(grade.get("correct")), str(grade.get("why", ""))
+    result.kind = "right" if result.correct else str(grade.get("kind", ""))
 
 
 def summarize(results: list[Result], model: str) -> dict[str, Any]:
@@ -307,6 +327,7 @@ def summarize(results: list[Result], model: str) -> dict[str, Any]:
         "evidence_seen": sum(r.seen for r in results),
         "cites_evidence": sum(r.cited for r in results),
         "correct": sum(bool(r.correct) for r in results),
+        **{f"  {kind}": sum(r.kind == kind for r in results) for kind in KINDS[1:]},
         "searched_again": sum("search" in r.tools for r in results),
         "errors": sum(r.error is not None for r in results),
         "first_words_median_s": round(statistics.median(times), 2) if times else None,
@@ -344,8 +365,13 @@ async def main() -> int:
     async with base.sessions() as session:
         dataset = await frozen_dataset(session)
         catalog = await load_catalog(session, dataset.id)
-    final = args.experiment == "final"
-    setups, cases = EXPERIMENTS[args.experiment], holdout_cases() if final else dev_cases()
+    setups = EXPERIMENTS[args.experiment]
+    cases = {
+        "final": holdout_cases,
+        "passages": lambda: generated_cases("dev"),
+        "unseen": lambda: generated_cases("holdout"),
+    }.get(args.experiment, dev_cases)()
+    tuning = args.experiment in ("retrieval", "models")
     services = {
         setup.name: setup.service(base, key, settings.answer_max_output_tokens) for setup in setups
     }
@@ -354,7 +380,7 @@ async def main() -> int:
 
     commit = await asyncio.to_thread(git_commit)
     report: Report | None = None
-    if configured() and not final:  # the holdout cases stay out of the tuning tools
+    if configured() and tuning:  # only these cases are in Langfuse
         langfuse = connect()
         items = await asyncio.to_thread(upload_cases, langfuse, cases)
         about = {"commit": commit, "snapshot": FROZEN_CHECKSUM, "prompt": str(PROMPT_VERSION)}
@@ -384,6 +410,7 @@ async def main() -> int:
     for result in results:
         by_setup[result.setup].append(result)
     summary = {setup.name: summarize(by_setup[setup.name], setup.model) for setup in setups}
+    hidden = {"sources", "answer", "why"} if args.experiment == "unseen" else {"sources"}
     record = {
         "experiment": args.experiment,
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -399,7 +426,7 @@ async def main() -> int:
         "setups": [asdict(setup) for setup in setups],
         "summary": summary,
         "results": [
-            {name: value for name, value in asdict(result).items() if name != "sources"}
+            {name: value for name, value in asdict(result).items() if name not in hidden}
             for result in sorted(results, key=lambda r: (r.case, r.setup))
         ],
     }
@@ -411,6 +438,9 @@ async def main() -> int:
         print(f"\n{name}")
         for metric, value in row.items():
             print(f"  {metric:22} {value}")
+    if args.experiment == "unseen":  # reading them would make them tuning cases
+        print(f"\n{path.name}")
+        return 0
     print("\nWrong or uncited answers:")
     wrong: dict[tuple[str, str], list[str]] = defaultdict(list)
     for result in results:

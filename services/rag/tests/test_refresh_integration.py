@@ -314,3 +314,13 @@ async def test_a_job_is_started_with_the_services_own_rights() -> None:
     call = seen[-1]
     assert str(call.url) == "https://run.googleapis.com/v2/projects/p/locations/l/jobs/j:run"
     assert call.headers["authorization"] == "Bearer ya29.test"
+
+
+def test_a_database_with_another_clock_does_not_end_a_refresh(client: TestClient) -> None:
+    """Docker's clock can fall behind the host's. The time of a click comes from the service."""
+    _sql("ALTER TABLE rag.refresh_jobs ALTER created_at SET DEFAULT now() - interval '1 hour'")
+    try:
+        assert _start(client)["stage"] == "queued"
+        assert _status(client)["stage"] == "queued"
+    finally:
+        _sql("ALTER TABLE rag.refresh_jobs ALTER created_at SET DEFAULT now()")
