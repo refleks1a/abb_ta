@@ -144,10 +144,11 @@ network, on port 9100. Neither holds questions, answers, accounts or positions.
 docker compose exec api python -c "import urllib.request as u; print(u.urlopen('http://127.0.0.1:9100/metrics').read().decode())"
 ```
 
-### Deploy
+### Hosting (optional)
 
-[deploy/](./deploy/README.md) puts the app on Google Cloud Run with a Neon database, on the
-free plans of both, and with usage limits.
+The app is meant to run with Docker Compose, as above. [deploy/](./deploy/README.md) has scripts
+for Google Cloud Run with a Neon database. They were tested against stand-ins, not on the real
+services.
 
 ## Scrape abb-bank.az
 

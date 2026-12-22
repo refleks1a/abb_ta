@@ -83,9 +83,19 @@ def load(path: Path) -> list[dict[str, Any]]:
 
 
 def dev_cases() -> list[dict[str, Any]]:
-    """The cases for tuning. The `holdout` ones are for the final check (Day 6)."""
+    """The cases for tuning."""
+    return _cases("dev")
+
+
+def holdout_cases() -> list[dict[str, Any]]:
+    """The cases for the final check only. Changing anything to suit them would make them
+    dev cases."""
+    return _cases("holdout")
+
+
+def _cases(split: str) -> list[dict[str, Any]]:
     files = sorted((EVAL / "cases").glob("*.jsonl"))
-    return [case for path in files for case in load(path) if case["split"] == "dev"]
+    return [case for path in files for case in load(path) if case["split"] == split]
 
 
 def normalize(text: str) -> str:

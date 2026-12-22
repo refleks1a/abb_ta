@@ -697,6 +697,12 @@ These entries record choices made before implementation. The checks in the last 
 - **Results** — The deployment scripts were tried against a throwaway database whose owner is no superuser, as on Neon, and a stand-in for `gcloud`: they can be repeated, no secret is on a command line, and neither service can read the other's tables.
 - **Follow-up** — Not measured yet: search speed on Neon, and the first question after a quiet period, when both have to wake up. If it is too slow, Cloud SQL.
 
+## 2026-12-22 — No public hosting after all
+
+- **Context and evidence** — Google Cloud asks for a card and placed a $50 hold on it, which the user declined. The brief asks for a Docker image, a walkthrough and a live demo. The best host found without a card is Render's free plan: 0.1 CPU and 512 MB. The app was run within these limits on the Mac: it fits in memory (251 MB), but the first words take 5 to 6 seconds, the very first answer 12, and waking up about two minutes.
+- **Decision or observation** — Decided with the user: the demo runs from the Mac. This replaces the entry "Host on Cloud Run and Neon, for free". The usage limits and the retirement of old snapshots stay, off by default. The deployment scripts stay as an option that has not been tried.
+- **Practice to keep or change** — Try the limits of a platform locally before signing up for it: `docker run --cpus 0.1 --memory 512m` answered the question in a few minutes.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

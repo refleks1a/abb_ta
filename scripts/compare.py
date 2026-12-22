@@ -2,8 +2,10 @@
 
     uv run --env-file .env python scripts/compare.py retrieval [--runs 3]
     uv run --env-file .env python scripts/compare.py models    [--runs 2]
+    uv run --env-file .env python scripts/compare.py final     [--runs 5]
 
-Each configuration answers every `dev` case with the RAG service's own code, on the frozen
+`final` is the check at the end: the app as it ships, on the `holdout` cases that nothing was
+tuned on. Each configuration answers every `dev` case with the RAG service's own code, on the frozen
 snapshot; only what is compared differs. All answers are shuffled and run side by side, so
 the configurations meet the same network and load. Measured per answer:
 
@@ -39,6 +41,7 @@ from eval_support import (
     FROZEN_CHECKSUM,
     dev_cases,
     frozen_dataset,
+    holdout_cases,
     holds_evidence,
     local_settings,
     open_service,
@@ -174,6 +177,7 @@ EXPERIMENTS = {
         Setup("terra", model="gpt-6.1-terra"),
         Setup("sol, reasoning low", model="gpt-6.2-sol", effort="low"),
     ],
+    "final": [Setup("as shipped")],
 }
 
 
@@ -340,7 +344,8 @@ async def main() -> int:
     async with base.sessions() as session:
         dataset = await frozen_dataset(session)
         catalog = await load_catalog(session, dataset.id)
-    setups, cases = EXPERIMENTS[args.experiment], dev_cases()
+    final = args.experiment == "final"
+    setups, cases = EXPERIMENTS[args.experiment], holdout_cases() if final else dev_cases()
     services = {
         setup.name: setup.service(base, key, settings.answer_max_output_tokens) for setup in setups
     }
@@ -349,7 +354,7 @@ async def main() -> int:
 
     commit = await asyncio.to_thread(git_commit)
     report: Report | None = None
-    if configured():
+    if configured() and not final:  # the holdout cases stay out of the tuning tools
         langfuse = connect()
         items = await asyncio.to_thread(upload_cases, langfuse, cases)
         about = {"commit": commit, "snapshot": FROZEN_CHECKSUM, "prompt": str(PROMPT_VERSION)}

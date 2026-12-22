@@ -117,7 +117,7 @@ Compare **dense only** and **hybrid** with the same corpus, chunks, generation p
 
 ## Deployment and open decisions
 
-The deployment target is Google Cloud Run, with PostgreSQL on Neon (see [deploy/](./deploy/README.md)). Serve the React build from the public application service, keep the RAG service private with service-to-service authentication, and run the scraper as a Cloud Run Job. Provide a pre-indexed snapshot for reviewers, protect upload and refresh operations, and cap demo usage. Keep the Docker Compose entry point and add CI for type checks and tests.
+The app is delivered as Docker images that one `docker compose up` starts. It is not hosted publicly (decided on 2026-12-22). The code is ready for it: usage limits, retirement of old snapshots, identity tokens between the services, and a refresh that runs as a job; [deploy/](./deploy/README.md) has scripts for Google Cloud Run with PostgreSQL on Neon, which have not been run on the real services. There the React build is served by the public application service, and the RAG service stays private.
 
 | Decision still open | Evidence needed |
 |---|---|

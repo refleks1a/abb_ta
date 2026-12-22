@@ -97,20 +97,22 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 - [x] **Acceptance check.** A failed refresh leaves an earlier citation usable. A successful refresh is selectable for a new chat. A reviewer can reproduce the retrieval comparison from the recorded configuration and inspect a trace explaining one result.
   - **Passed 2026-12-22 in Chrome and Langfuse.** A refresh killed partway was reported as failed, and an earlier citation still opened. A complete one took 52 minutes and was one click away for new chats, while an earlier conversation kept its data. The comparison was run twice from recorded commits with the same outcome, and the traces of one question show why dense search misses it.
 
-## Day 6 — Deploy and verify the reviewer experience
+## Day 6 — Verify the reviewer experience
 
-- Deploy the public application and private RAG service to Cloud Run, with PostgreSQL and pgvector on Neon instead of Cloud SQL (decided on 2026-12-22, see the decision log), and run refresh as a Cloud Run Job. Protect ingestion actions with operator accounts (Day 4b), and preload a real snapshot. Add the Cloud Run address to Firebase's allowed domains.
-- Set usage limits per IP address and per account, plus a daily total. A guest ID alone can be reset by clearing browser storage.
-- Test streaming through the hosted URL. Inspect logs and metrics for a completed request and a failed job. Check that a reviewer can open chat, compare cards, inspect sources, and view charts.
-- Run the reserved evaluation cases against the chosen configuration. Record observed limitations and deployed retrieval latency.
+**Changed on 2026-12-22, with the user:** no public hosting. The demo runs from the user's Mac, and a reviewer runs the app with Docker Compose. Google Cloud asked for a card and a $50 hold, and the brief asks for a Docker image and a live demo, not for a website. See the decision log.
 
-- [ ] **Acceptance check.** From a fresh browser session, complete a cited conversation on the hosted app and find its trace. Repeat the core demo locally with Compose so both delivery paths are verified.
+- Done: usage limits per address, per person and in total, off by default; scripts for a deployment to Cloud Run and Neon, kept in `deploy/` and never run on the real services.
+- A full content security policy, tested with the real sign-in.
+- Run the reserved evaluation cases against the chosen configuration. Record observed limitations.
+- Check in a fresh browser that a reviewer can upload, chat, compare cards, inspect sources, and view charts.
+
+- [ ] **Acceptance check.** From a fresh browser session on a clean Compose start, complete a cited conversation, a comparison and a location question, and see them in the chart.
 
 ## Day 7 — Rehearse, fix blockers, and prepare the handoff
 
 - Finish the README with setup, environment variables, scrape and upload commands, deployment details, evaluation commands, results, and known limitations. Verify startup from a clean checkout.
 - Rehearse a short walkthrough: upload a snapshot, ask an Azerbaijani follow-up, compare two cards, inspect a citation, and show the interaction chart. Then sign up and read the guest conversation from the account. Prepare one experiment that explains a design choice and one failure that shows the system’s limits.
-- Check the final revision against the Word brief, run CI, verify the hosted link, and prepare the code and demo instructions for the HR submission.
+- Check the final revision against the Word brief, run CI, and prepare the code and demo instructions for the HR submission.
 
 - [ ] **Acceptance check.** A reviewer can run the submitted revision using the README, reproduce the documented experiment, and follow the demo without manual database edits.
 

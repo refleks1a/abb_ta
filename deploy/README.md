@@ -1,5 +1,9 @@
 # Deploy to Google Cloud Run and Neon
 
+> **Not run on the real services.** The app is demonstrated locally with Docker Compose. These
+> scripts were tested against a throwaway database and a stand-in for `gcloud`, so expect to fix
+> details on a first real run. Google Cloud needs a billing account with a card.
+
 The app runs on free plans: Cloud Run for the three containers, [Neon](https://neon.com) for
 PostgreSQL. What it costs beyond them is OpenAI, about $0.33 per 1,000 answers. Why these two:
 [decision log](../DECISION_LOG.md).
