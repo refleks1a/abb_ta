@@ -125,6 +125,6 @@ The deployment target is Google Cloud Run with Cloud SQL for PostgreSQL. Serve t
 | Azerbaijani lexical analysis | Inspect missed matches for inflections, aliases, and spelling variants before changing analyzers. |
 | Vector index type | Measure deployed retrieval latency at the actual corpus size. |
 
-**Settled on Day 5:** hybrid search over dense (66 of 66 answers correct against 48), no re-ranker, and `gpt-6-luna` as the answer model, as models at 7 to 18 times its price got no more right. See the [decision log](./DECISION_LOG.md).
+**Settled on Day 5:** hybrid search over dense (64 to 66 of 66 answers correct against 48 to 50), no re-ranker, and `gpt-6-luna` as the answer model, as models at 7 to 20 times its price got no more right. See the [decision log](./DECISION_LOG.md).
 
 Update this record when measurements change a decision. Keep the experiment run or trace that motivated the change.

@@ -94,7 +94,8 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 - Run dense-only and hybrid configurations (re-ranking was dropped on 2026-12-22, see the decision log) on the frozen snapshot using the Python runner and Langfuse. Hold the other settings fixed. Compare top-five evidence coverage, citation and answer accuracy, time to first answer text, and token use. Review at least one individual failure.
 - Add OpenTelemetry spans for retrieval and generation, plus Prometheus metrics for errors, stage latency, and interrupted streams. Record the chosen retrieval default and its evidence in the decision log.
 
-- [ ] **Acceptance check.** A failed refresh leaves an earlier citation usable. A successful refresh is selectable for a new chat. A reviewer can reproduce the retrieval comparison from the recorded configuration and inspect a trace explaining one result.
+- [x] **Acceptance check.** A failed refresh leaves an earlier citation usable. A successful refresh is selectable for a new chat. A reviewer can reproduce the retrieval comparison from the recorded configuration and inspect a trace explaining one result.
+  - **Passed 2026-12-22 in Chrome and Langfuse.** A refresh killed partway was reported as failed, and an earlier citation still opened. A complete one took 52 minutes and was one click away for new chats, while an earlier conversation kept its data. The comparison was run twice from recorded commits with the same outcome, and the traces of one question show why dense search misses it.
 
 ## Day 6 — Deploy and verify the reviewer experience
 

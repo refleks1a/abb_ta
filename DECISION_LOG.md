@@ -615,6 +615,7 @@ These entries record choices made before implementation. The checks in the last 
 - **Results** —
   - **Interrupted, in the browser:** the worker was killed during a crawl. After two minutes the page said that the refresh failed and the data in use had not changed; an earlier conversation's citation still opened.
   - **The database was restarted during a crawl:** the refresh carried on.
+  - **Complete, in the browser:** 52 minutes from click to ready, for 3,559 pages, 142 documents and 3,893 branches and ATMs. 19,265 of 19,633 passages reused their embeddings; 368 texts were embedded. The page offered the new data; one click made it the data for new chats. An earlier conversation still cites the text saved on 20 December, and a new one cites the text of 22 December.
 - **Practice to keep or change** — Judge a crawl by comparing it with the last good one, not only by whether it ended without an error.
 - **Follow-up** — Day 6: run it as a Cloud Run Job.
 
@@ -625,25 +626,27 @@ These entries record choices made before implementation. The checks in the last 
 
   | Search (66 answers each) | Evidence in top 5 | Evidence seen | Evidence cited | Correct | First words, median | Tokens in |
   |---|---|---|---|---|---|---|
-  | Dense only | 33 | 42 | 44 | 48 | 1.0 s | 3,215 |
-  | **Hybrid** | 45 | 66 | 66 | 66 | 1.3 s | 3,119 |
+  | Dense only | 33 | 42 | 47 | 50 | 1.2 s | 3,208 |
+  | **Hybrid** | 45 | 66 | 66 | 64 | 1.5 s | 3,078 |
 
   | Model (44 answers each) | Correct | First words, median | 90th percentile | Cost of 1,000 answers |
   |---|---|---|---|---|
-  | **gpt-6-luna** | 44 | 1.3 s | 2.9 s | $0.34 |
-  | gpt-6-luna, low reasoning | 43 | 0.9 s | 2.0 s | $0.33 |
-  | gpt-5.4-mini | 42 | 1.3 s | 1.6 s | $2.29 |
-  | gpt-6.1-terra | 44 | 1.7 s | 2.6 s | $3.05 |
-  | gpt-6.2-sol, low reasoning | 44 | 1.2 s | 1.4 s | $6.26 |
+  | **gpt-6-luna** | 44 | 1.2 s | 2.3 s | $0.32 |
+  | gpt-6-luna, low reasoning | 44 | 1.0 s | 2.3 s | $0.34 |
+  | gpt-5.4-mini | 40 | 1.4 s | 1.9 s | $2.29 |
+  | gpt-6.1-terra | 44 | 1.8 s | 2.7 s | $3.05 |
+  | gpt-6.2-sol, low reasoning | 44 | 1.3 s | 1.5 s | $6.27 |
 
-  - **Hybrid stays the default.** Dense search costs 18 more wrong answers of 66 and saves 0.3 s.
-  - **gpt-6-luna stays the default.** Models at 7 to 18 times the price got no more right. One or two answers of 44 are within chance.
+  - **Hybrid stays the default.** Dense search gives 14 more wrong answers of 66 and saves 0.3 s. Both hybrid misses are mortgage questions, where the answer added a second value next to the right one.
+  - **gpt-6-luna stays the default.** Models at 7 to 20 times the price got no more right. One or two answers of 44 are within chance.
+  - **Repeats differ a little.** These numbers are from the recorded run. The run before it, an hour earlier (commit 2076ffa), gave hybrid 66 and dense 48.
 - **One failure looked into** — "Bankın VÖEN-i nədir?" (the bank's tax number). Dense search does not have the passage in its first 50: the nearest are ATMs with "CNV" or "YEV" in their names, as an abbreviation carries little meaning to compare. The bank's details row matches the word exactly, and hybrid search ranks it third. SWIFT code, head office and welcome bonus fail the same way.
 - **What to keep in mind when reading this** —
   - **The dev cases were tuned on,** for hybrid search and for the prompt with gpt-6-luna. That favours both; the `holdout` cases on Day 6 are the fair test.
-  - **Three expected answers were reworded after a first run,** because they asked for more than the question did: a postcode, a POS terminal in a question about ATMs, and one definition of an eSIM. Graded with the original wording, hybrid gets 61 of 66 and dense 45; the models get 38 to 42 of 44, gpt-6-luna 40.
+  - **Three expected answers were reworded after a first run,** because they asked for more than the question did: a postcode, a POS terminal in a question about ATMs, and one definition of an eSIM. With the original wording, the earlier run gave hybrid 61 of 66 and dense 45, and the models 38 to 42 of 44, gpt-6-luna 40.
   - **Reasoning went through another API** (Responses), so its shorter wait may come from the API and not from the reasoning.
 - **Found on the way** — Under the first run, 12 dense answers failed with "database unavailable". PostgreSQL's parallel searches share memory, and Docker gives a container 64 MB, which ran out with eight people searching at once. Compose now gives it 256 MB; there were no failures after that.
+- **In Langfuse** — The recorded run is there as 16 experiments with a trace per answer. The traces of the question above show the difference at a glance: with dense search none of the eight sources holds the answer, with hybrid the third does. Only the evaluation sends text there, and only the labeled questions; the app does not. (The record of the models says "a732cf8-dirty": the only change was the results file written a minute before. The script no longer counts it.)
 - **No re-ranker** — Decided with the user: the planned trial of `BAAI/bge-reranker-v2-m3` is dropped. A re-ranker improves the order of what search found, and here the answer model already sees the evidence every time and answers correctly, though it is in the top five only 45 times of 66. It would add a 2.3 GB model, more memory and a wait to every question, for nothing these cases could show.
 - **Follow-up** — Day 6: the `holdout` cases, and the shared memory of Cloud SQL. Reconsider a re-ranker only if those cases show evidence that search found but ranked below the eight passages the model sees.
 

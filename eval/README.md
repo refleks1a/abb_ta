@@ -60,7 +60,9 @@ answer with its grade and the judge's reason. What came out is in the
 
 With `LANGFUSE_*` keys in `.env`, a run also appears in [Langfuse](https://langfuse.com): the
 cases as the dataset `abb-dev-cases`, an experiment per option and repeat, and for every answer
-a trace with its steps, the sources the model saw, and its scores.
+a trace with its steps, the sources the model saw, and its scores. The time of a trace as a
+whole includes waiting for a free slot; the step `answer` is the time of the answer itself. Both
+comparisons use about 6,000 of the free plan's 50,000 units a month.
 
 ## Conversations
 

@@ -318,8 +318,15 @@ def summarize(results: list[Result], model: str) -> dict[str, Any]:
 
 
 def git_commit() -> str:
-    command = ["git", "describe", "--always", "--dirty"]
-    return subprocess.run(command, capture_output=True, text=True, check=False).stdout.strip()
+    """The commit, marked when tracked files differ from it. Results do not count: one run
+    writes them just before the next."""
+
+    def git(*command: str) -> str:
+        done = subprocess.run(["git", *command], capture_output=True, text=True, check=False)
+        return done.stdout.strip()
+
+    changed = git("status", "--porcelain", "-uno", "--", ":/", ":(top,exclude)eval/results")
+    return git("rev-parse", "--short", "HEAD") + ("-dirty" if changed else "")
 
 
 async def main() -> int:

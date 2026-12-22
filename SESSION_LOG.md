@@ -2,6 +2,23 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Day 5: refresh, measured choices, traces
+
+- **Resume here.** Day 6: deploy to Cloud Run with Cloud SQL. It needs the user's Google Cloud project and their agreement to its costs. Then usage limits, the hosted checks and the `holdout` cases.
+- **Work completed.**
+  - **Refresh from ABB:** `refresh.py` and its routes in the RAG service, the worker `abb-refresh` in its own container, `Refresh.tsx`. Migration 0004.
+  - **Comparisons:** `scripts/compare.py`, shown in Langfuse by `scripts/langfuse_report.py`; results in `eval/results/`.
+  - **Traces and metrics:** `telemetry.py` in both services.
+  - **Keyword search without Azerbaijani's own letters.** Migration 0005.
+  - **Tests:** 351 (33 new).
+- **Decisions.** See the [decision log](./DECISION_LOG.md): hybrid search and gpt-6-luna stay; no re-ranker (decided with the user).
+- **Results.** The Day 5 acceptance passed; details in the roadmap.
+- **Failures and recovery.** With eight searches at once PostgreSQL ran out of shared memory. Compose now gives it 256 MB.
+- **Open items.**
+  - The user's Langfuse keys are in the local `.env`, not in Git.
+  - The local database holds four older snapshots and two failed ones next to the current one; removing them needs the user's agreement.
+  - The bank's pages give two longest mortgage terms, 25 years in the calculator and 30 years in the text, and answers sometimes state both.
+
 ## 2026-12-22 — Day 4b: accounts with guest mode, checked with a real sign-in
 
 - **Resume here.** Day 5: "Refresh from ABB", the retrieval comparison, OpenTelemetry and Prometheus. The second-browser check passed (Safari), and a review of everything so far is in the decision log.
