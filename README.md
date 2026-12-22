@@ -4,11 +4,12 @@ A web app that answers questions about ABB Bank using text scraped from its offi
 website. The chat answers only from the uploaded data and cites the saved source
 passages. Every question and answer is stored with timestamps and shown in charts.
 
-> **Status:** Day 4, checkpoint 2 complete. A real export is uploaded in the browser, kept
+> **Status:** Day 4 complete. A real export is uploaded in the browser, kept
 > in local storage and indexed. The chat answers from it with checked citations, using hybrid
 > search across the Azerbaijani, English and Russian pages, behind three guardrails, and
 > every question is charted and listed. Follow-ups are understood, and cards can be compared
-> side by side. Location questions are next; see the [roadmap](./ROADMAP.md).
+> side by side. Branches and ATMs are found by area or by the user's shared location.
+> Accounts are next; see the [roadmap](./ROADMAP.md).
 
 ## How it fits together
 
@@ -55,7 +56,14 @@ Follow-ups work ("and its interest rate?"): the last three turns go with each qu
 the answer model needs more, it can search again, list the bank's cards, compare cards, or
 ask which product you mean, with buttons to answer. **Compare** puts two cards side by side,
 as does asking for it; a value the data does not state shows as "Not found in the uploaded
-data". A citation opens the passage as it was collected. **Stop** ends an answer, which is then
+data". 
+Ask where a branch, ATM or payment terminal is, by district, town, metro station or landmark
+("Xırdalanda cash-in bankomat haradadır?"), or for the nearest one: the page then offers
+**Share my location**. The reply lists the five nearest with straight-line distances, hours and
+features, straight from the bank's list. A shared location is used for that one question. It is
+not stored, logged or sent to OpenAI, and neither is the list it produced.
+
+A citation opens the passage as it was collected. **Stop** ends an answer, which is then
 recorded as interrupted. **Interactions** charts every question by outcome, and
 **Recent questions** lists them with their answers, filtered by outcome. Answers use
 `gpt-6-luna` by default; set `RAG_ANSWER_MODEL` in `.env` to change it. Each answer costs
@@ -79,7 +87,7 @@ Three guardrails apply to every question:
 | `GET /api/snapshots/{id}/cards` | The personal cards the snapshot describes, named in `language` (`az`, `en`, `ru`) |
 | `POST /api/search` | Passage search over a ready snapshot: `{"query": "…", "limit": 10, "mode": "hybrid"}`. `mode: "dense"` gives the embedding-only baseline |
 | `POST /api/conversations` | Start a conversation pinned to a ready snapshot: `{"dataset_id": "…"}` |
-| `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`, with `"compare": ["card id", "card id"]` to compare cards directly; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, or `comparison` and `row` for a table, then `done` or `error`). `message` carries the question as stored; `done` carries a `replacement` when a guardrail changed the reply |
+| `POST /api/conversations/{id}/messages` | Ask `{"question": "…"}`, with `"compare": ["card id", "card id"]` to compare cards directly, or `"location": {"latitude": …, "longitude": …}` when the user shares it; the answer streams as server-sent events (`message`, `status`, `sources`, `delta`, `comparison` and `row` for a table, or `places` for branches and ATMs, then `done` or `error`). `message` carries the question as stored; `done` carries a `replacement` when a guardrail changed the reply |
 | `GET /api/passages/{id}` | A cited passage as saved: text, page title, section, language, collection date, live URL |
 | `GET /api/analytics/interactions` | Questions per `hour` or `day` in time zone `tz` over the last `days`, by outcome |
 | `GET /api/messages` | Stored questions and answers, newest first: `limit` (1–100), `before` (the previous page's `next_before`), any number of `outcome` filters |

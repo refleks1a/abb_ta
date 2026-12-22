@@ -44,21 +44,23 @@ for the final check on Day 6.
 
 ## Conversations
 
-`conversations.jsonl` holds 21 conversations that check what kind of reply each turn gets.
+`conversations.jsonl` holds 30 conversations that check what kind of reply each turn gets.
 Turns are asked in order, and each sees the real replies before it.
 
 | Field of a turn | Meaning |
 |---|---|
 | `question` | Asked as written; `pick` instead clicks the offered option that holds this text |
 | `compare` | Card IDs, as the card pickers send them |
-| `reply` | The kind of reply allowed: `answer`, `clarification` or `comparison`, or a list of them |
+| `reply` | The kind of reply allowed: `answer`, `clarification`, `comparison`, `places` or `location_request`, or a list of them |
+| `location` | A position the user shares; made up, near Nərimanov |
+| `places` | How near the first place is, a word of its address, and a feature all of them have |
 | `contains`, `excludes` | Facts the reply must, or must not, state |
 | `options`, `cards`, `tool`, `guardrail` | Options offered, cards compared, a tool used, the guardrail that fired |
 
 `scripts/check_answers.py` runs these and the dev cases against the real answer model. It
 also checks the reply's language, and that each dev answer cites a passage holding its
 evidence. It calls the RAG service's code directly, so no test question is stored. A run is
-60 replies, takes about 20 seconds and costs about $0.02:
+72 replies, takes about 20 seconds and costs about $0.02:
 
 ```bash
 uv run --env-file .env python scripts/check_answers.py            # once

@@ -2,6 +2,21 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-22 — Day 4 passed; branches and ATMs by area or shared location
+
+- **Resume here.** Day 4b, accounts with guest mode (Firebase); the plan is in the roadmap. It needs the user to create a Firebase project, turn on Google and email sign-in, and send the web config. Day 5 (refresh and experiments) does not depend on it.
+- **Work completed.**
+  - **RAG service:** `places.py` (areas, filters, ranking), `place_replies.py` (the wording in three languages), the `find_service_points` tool.
+  - **Contracts and API:** `location` on questions, the `places` event, the reply types `places` and `location_request`; nothing about a shared position is stored.
+  - **Frontend:** `PlacesList.tsx`, `ShareLocation.tsx`; the outcome "Asked back" covers both kinds of question back.
+  - **Evaluation:** 9 location conversations (30 conversations in all). **Tests:** 259 (49 new).
+- **Decisions.** See the [decision log](./DECISION_LOG.md): location questions.
+- **Results.** The whole Day 4 acceptance passed. `scripts/check_answers.py`: 216 of 216 replies as expected over 3 runs (22 dev cases, 30 conversations), on cases that were tuned on. 25 people asking at once: none failed.
+- **Housekeeping.** The 17 test questions were deleted from the local database at the user's request; it now holds none.
+- **Open items.**
+  - "Avtovağzal" finds Naxçıvan's bus station, the only one the bank's data mentions.
+  - Distances are straight lines, not walking routes; the page says so.
+
 ## 2026-12-22 — Review of Day 4, checkpoint 2: 11 fixes, two of them serious
 
 - **Resume here.** Day 4, checkpoint 3 (location), as in the entry below.

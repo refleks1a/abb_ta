@@ -533,6 +533,26 @@ These entries record choices made before implementation. The checks in the last 
 - **Practice to keep or change** — Test with several people at once: every earlier check asked one question at a time or stayed under the pool's size. Look at what a parser drops, not only at what it returns.
 - **Follow-up** — Day 5: count cells whose number is not in the cited passage as part of citation accuracy. Day 6: repeat the load check on the hosted app.
 
+## 2026-12-22 — Location questions: the model recognises them, code answers them
+
+- **Context and evidence** — "Which ATM is nearest?" is among the most common questions to a bank, and a passage search cannot answer it: it returns some ATMs, without distances. The export holds 1,300 points, all with coordinates.
+- **Decision or observation** —
+  - **The answer model only fills in a form:** kind, features, area, near me. Code finds the places and writes the reply. The model would add nothing to addresses and distances, and distances to five known ATMs would tell OpenAI where the user is. It is also faster: one model call.
+  - **A shared position is used once.** It is not stored, logged or sent to OpenAI; the model is told only that it was shared. The list of places near the user is shown but not stored either, for the same reason. Tests check the database row, the logs and the prompt for it.
+  - **Areas come from the bank's own addresses,** in three languages and without their special letters. One name can be a district, a station and a street in ten towns, so what the person says decides ("metrosu", "küçəsi"); otherwise a district or town comes first, then a station, a landmark, and a street. The position is the median of the points there.
+  - **A station the bank does not mention is not guessed:** the reply asks for another place.
+  - **Honest lists:** when an area has no such place, the reply says so before showing the closest; when the data does not record a feature for that kind, it names the feature.
+  - **Settled in code:** a question about a price ("what does a safe box cost there?") is not a location question. The prompt alone sent it to the map 3 times of 3.
+- **Results** —
+  - **Areas:** of 65 names whose position is known, all 12 districts and every regional town land in the right place. Wrong or missing: "Avtovağzal" (finds Naxçıvan's bus station) and Bakmil, which the bank's data does not mention.
+  - **Distances** match an independent SQL calculation to the metre.
+  - **Data finding:** six ASAN branches open on Saturday lack the site's weekend label, so hours are read as well.
+  - **Time to first words:** about 1.6 s.
+  - **Answers:** `scripts/check_answers.py`: 216 of 216 replies as expected over 3 runs (22 dev cases, 30 conversations), on cases that were tuned on. 25 people asking at once: none failed.
+  - **Comparisons, found on the way:** an Azerbaijani comparison once called Platinum's yearly fee "not found": the Azerbaijani page labels it "Komissiya", the English one "Service fee". Azerbaijani comparisons now read the English page too (16 of 16 since).
+- **Practice to keep or change** — Ask what a stored or forwarded result gives away, not only the input. The position was easy to leave out; the list of nearest ATMs says almost the same.
+- **Follow-up** — Day 6: geolocation needs HTTPS, which Cloud Run provides; check it on the hosted app.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson

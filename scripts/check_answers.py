@@ -34,7 +34,9 @@ from abb_contracts.chat import (
     DeltaEvent,
     DoneEvent,
     ErrorEvent,
+    Location,
     PastTurn,
+    PlacesEvent,
     RowEvent,
     Source,
     SourcesEvent,
@@ -59,6 +61,7 @@ class Reply:
     text: str = ""
     unshown: str = ""  # the model's own text, when a guardrail replaced it
     cards: list[str] = field(default_factory=list)
+    places: PlacesEvent | None = None
     sources: dict[UUID, Source] = field(default_factory=dict)
     done: DoneEvent | None = None
     error: str | None = None
@@ -78,14 +81,22 @@ class Checker:
     tokens: list[tuple[int, int]] = field(default_factory=list)
 
     async def ask(
-        self, question: str, history: list[PastTurn], compare: list[str] | None = None
+        self,
+        question: str,
+        history: list[PastTurn],
+        compare: list[str] | None = None,
+        location: Location | None = None,
     ) -> Reply:
         request = AnswerRequest(
-            dataset_id=self.dataset_id, question=question, history=history[-3:], compare=compare
+            dataset_id=self.dataset_id,
+            question=question,
+            history=history[-3:],
+            compare=compare,
+            location=location,
         )
         reply, started = Reply(), time.perf_counter()
-        async for event in answer_events(self.service, request, self.catalog, "check"):
-            if isinstance(event, DeltaEvent | RowEvent) and reply.first_words is None:
+        async for event in answer_events(self.service, request, self.catalog, "check", True):
+            if isinstance(event, DeltaEvent | RowEvent | PlacesEvent) and reply.first_words is None:
                 reply.first_words = time.perf_counter() - started
             if isinstance(event, StatusEvent) and event.stage != "writing":
                 reply.text, reply.first_words = "", None
@@ -98,6 +109,10 @@ class Checker:
             elif isinstance(event, RowEvent):
                 cells = " | ".join(cell.text for cell in event.cells)
                 reply.text += f"{event.attribute}: {cells}\n"
+            elif isinstance(event, PlacesEvent):
+                reply.places = event
+                lines = [f"{p.address} ({p.distance_m} m) {p.features}" for p in event.places]
+                reply.text = "\n".join([event.title, event.note or "", *lines])
             elif isinstance(event, ErrorEvent):
                 reply.error = event.message
             elif isinstance(event, DoneEvent):
@@ -148,6 +163,10 @@ class Checker:
 
     def language_problems(self, reply: Reply, expected: str) -> list[str]:
         """Card names are left out: they keep their letters in every language."""
+        if reply.places:  # addresses stay as the bank writes them
+            title = reply.places.title.rpartition(": ")[2]
+            shown = {shown_language(title)}
+            return [f"replied in {language}" for language in shown - {expected, None}]
         # A table is read row by row: one label in another language is a fault too.
         table = reply.done is not None and reply.done.reply_type == "comparison"
         parts = reply.text.splitlines() if table else [reply.text]
@@ -161,7 +180,12 @@ class Checker:
             if question is None:  # click the offered option that holds this word
                 offered = history[-1].options
                 question = next((o for o in offered if turn["pick"] in o), turn["pick"])
-            reply = await self.ask(question, history, turn.get("compare"))
+            reply = await self.ask(
+                question,
+                history,
+                turn.get("compare"),
+                Location(**turn["location"]) if "location" in turn else None,
+            )
             problems = turn_problems(turn, reply)
             problems += self.language_problems(reply, item["language"])
             self.record(f"{item['id']} #{number}", question, reply, problems)
@@ -195,10 +219,27 @@ def turn_problems(turn: dict[str, Any], reply: Reply) -> list[str]:
     problems += [f"does not offer {w!r}" for w in turn.get("options", []) if w not in options]
     if "cards" in turn and sorted(reply.cards) != sorted(turn["cards"]):
         problems.append(f"compared {reply.cards}")
+    if "places" in turn:
+        problems += place_problems(turn["places"], reply.places)
     if "tool" in turn and turn["tool"] not in [step.tool for step in reply.done.steps]:
         problems.append(f"did not use {turn['tool']}")
     if "guardrail" in turn and reply.done.guardrail != turn["guardrail"]:
         problems.append(f"guardrail {reply.done.guardrail}")
+    return problems
+
+
+def place_problems(expected: dict[str, Any], found: PlacesEvent | None) -> list[str]:
+    """The list against what the bank's data holds: how near the closest place is, a word of
+    its address, and a feature that every place must have."""
+    if found is None or not found.places:
+        return ["lists no places"]
+    first, problems = found.places[0], []
+    if first.distance_m > expected.get("within_m", 10**7):
+        problems.append(f"the first place is {first.distance_m} m away")
+    if "address" in expected and expected["address"] not in (first.address or ""):
+        problems.append(f"the first place is {first.address}")
+    if "feature" in expected and any(expected["feature"] not in p.features for p in found.places):
+        problems.append(f"not every place has {expected['feature']}")
     return problems
 
 
