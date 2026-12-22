@@ -53,6 +53,37 @@ class Dataset(Base):
     error: Mapped[str | None] = mapped_column(Text)
 
 
+class Export(Base):
+    """The uploaded or crawled file a snapshot was built from, gzipped, so another browser
+    can take it over."""
+
+    __tablename__ = "exports"
+
+    dataset_id: Mapped[UUID] = mapped_column(
+        ForeignKey("datasets.id", ondelete="CASCADE"), primary_key=True
+    )
+    gzip: Mapped[bytes]
+    size_bytes: Mapped[int]
+
+
+class Refresh(Base):
+    """A crawl of the bank's site that becomes a snapshot. `seen_at` is when the worker last
+    reported."""
+
+    __tablename__ = "refresh_jobs"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    stage: Mapped[str] = mapped_column(Text)
+    step: Mapped[str | None] = mapped_column(Text)
+    done: Mapped[int] = mapped_column(default=0)
+    total: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    seen_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    dataset_id: Mapped[UUID | None] = mapped_column(ForeignKey("datasets.id", ondelete="SET NULL"))
+    error: Mapped[str | None] = mapped_column(Text)
+
+
 class Page(Base):
     __tablename__ = "pages"
 

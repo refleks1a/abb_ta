@@ -26,11 +26,8 @@ class Settings(BaseSettings):
     operator_ids: str = Field(
         default="", description="Account IDs of the operators, separated by commas"
     )
-    export_file: Path | None = Field(
-        default=None, description="Current dataset export, offered to visitors for upload"
-    )
 
-    @field_validator("static_dir", "export_file", "firebase_project_id", mode="before")
+    @field_validator("static_dir", "firebase_project_id", mode="before")
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         return None if value == "" else value  # Compose passes unset variables as ""

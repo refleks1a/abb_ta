@@ -185,6 +185,27 @@ button:disabled {
   font-size: 0.85rem;
 }
 
+.refresh {
+  margin-top: 0.9rem;
+}
+
+.refresh p {
+  margin: 0.4rem 0 0;
+}
+
+.refresh progress {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+.note.offer {
+  color: inherit;
+  margin: 0 0 0.8rem;
+  padding: 0.35rem 0.6rem;
+  border-left: 3px solid var(--ok);
+}
+
 /* Account */
 header {
   display: flex;

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 from abb_contracts.base import Contract
 from abb_contracts.chat import AnswerRequest, SavedPassage, decode_event
 from abb_contracts.health import ReadinessReport
+from abb_contracts.refresh import RefreshJob, RefreshStatus
 from abb_contracts.snapshots import (
     CardList,
     SearchRequest,
@@ -49,6 +50,29 @@ class RagClient:
 
     async def get_snapshot(self, dataset_id: UUID) -> SnapshotSummary:
         return await self._send("GET", f"/v1/snapshots/{dataset_id}", SnapshotSummary)
+
+    async def start_refresh(self) -> tuple[int, RefreshJob]:
+        """202 for a new refresh, 200 for the one already running."""
+        response = await self._request("POST", "/v1/refresh")
+        return response.status_code, self._parse(
+            response, "POST /v1/refresh", RefreshJob, {200, 202}
+        )
+
+    async def refresh_status(self) -> RefreshStatus:
+        return await self._send("GET", "/v1/refresh", RefreshStatus)
+
+    async def export(self, dataset_id: UUID) -> bytes:
+        """A snapshot's export, still gzipped."""
+        path = f"/v1/snapshots/{dataset_id}/export"
+        timeout = httpx.Timeout(UPLOAD_TIMEOUT_SECONDS)
+        try:
+            async with self._http.stream("GET", path, timeout=timeout) as response:
+                if response.status_code != 200:
+                    await response.aread()
+                    self._raise_for(response, f"GET {path}")
+                return b"".join([part async for part in response.aiter_raw()])
+        except httpx.HTTPError as exc:
+            raise RagUnavailableError(f"GET {path}: {type(exc).__name__}: {exc}") from exc
 
     async def list_cards(self, dataset_id: UUID, language: str) -> CardList:
         path = f"/v1/snapshots/{dataset_id}/cards"

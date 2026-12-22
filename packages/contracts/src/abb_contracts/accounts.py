@@ -16,18 +16,10 @@ class FirebaseConfig(Contract):
     app_id: str
 
 
-class ExportFile(Contract):
-    """The current dataset export, for visitors who have no file to upload."""
-
-    name: str
-    bytes: int
-
-
 class AppConfig(Contract):
     """Set per deployment. Without `auth` there are no accounts and everything is open."""
 
     auth: FirebaseConfig | None
-    export: ExportFile | None
 
 
 class Me(Contract):

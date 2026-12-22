@@ -8,6 +8,7 @@ and earlier ready snapshots stay the default.
 """
 
 import asyncio
+import gzip
 import hashlib
 import logging
 import zlib
@@ -18,6 +19,7 @@ from uuid import UUID, uuid4
 from pydantic import ValidationError
 from sqlalchemy import Table, bindparam, func, insert, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from abb_contracts.export import DatasetExport, Extraction
@@ -33,7 +35,7 @@ from abb_rag.chunking import (
 )
 from abb_rag.embeddings import Embedder, EmbeddingError, embed_all, embedding_key
 from abb_rag.lexical import lexical_document
-from abb_rag.models import Dataset, Page, Passage, ServicePoint
+from abb_rag.models import Dataset, Export, Page, Passage, ServicePoint
 
 log = logging.getLogger(__name__)
 
@@ -105,11 +107,26 @@ async def find_reusable(session: AsyncSession, checksum: str, embedder: Embedder
     return (await session.scalars(query)).first()
 
 
-def new_dataset(export: DatasetExport, checksum: str, embedder: Embedder) -> Dataset:
+async def keep_export(session: AsyncSession, dataset_id: UUID, data: bytes) -> None:
+    """Store the export with its snapshot; once is enough."""
+    packed = await asyncio.to_thread(gzip.compress, data, mtime=0)
+    await session.execute(
+        pg_insert(Export)
+        .values(dataset_id=dataset_id, gzip=packed, size_bytes=len(data))
+        .on_conflict_do_nothing()
+    )
+
+
+def new_dataset(
+    export: DatasetExport,
+    checksum: str,
+    embedder: Embedder,
+    source: SnapshotSource = SnapshotSource.UPLOAD,
+) -> Dataset:
     return Dataset(
         id=uuid4(),
         status=SnapshotStatus.INDEXING,
-        source=SnapshotSource.UPLOAD,
+        source=source,
         checksum=checksum,
         collected_at=export.crawl.finished_at,
         page_count=len(export.pages),

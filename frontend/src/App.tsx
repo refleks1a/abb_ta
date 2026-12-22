@@ -155,7 +155,7 @@ function Page({ start: { config, me } }: { start: Start }) {
     <>
       <section>
         <h2>Dataset</h2>
-        <Dataset offered={config.export} onReady={setReadyId} />
+        <Dataset operator={me.operator} onReady={setReadyId} />
       </section>
       <section ref={chat}>
         <h2>Ask</h2>

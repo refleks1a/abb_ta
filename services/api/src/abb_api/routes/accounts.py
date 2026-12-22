@@ -4,7 +4,6 @@ guest's conversations to an account."""
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, status
-from fastapi.responses import FileResponse
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
@@ -19,7 +18,6 @@ from abb_contracts.accounts import (
     ConversationDetail,
     ConversationItem,
     ConversationList,
-    ExportFile,
     FirebaseConfig,
     Me,
 )
@@ -41,23 +39,7 @@ async def config(request: Request) -> AppConfig:
             project_id=settings.firebase_project_id or "",
             app_id=settings.firebase_app_id or "",
         )
-    export = settings.export_file
-    offered = export is not None and export.is_file()
-    return AppConfig(
-        auth=auth,
-        export=ExportFile(name=export.name, bytes=export.stat().st_size)
-        if export is not None and offered
-        else None,
-    )
-
-
-@router.get("/export", response_class=FileResponse)
-async def export_file(request: Request) -> FileResponse:
-    """The current dataset export, so a visitor without the file can upload it."""
-    path = request.app.state.settings.export_file
-    if path is None or not path.is_file():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "This deployment offers no export.")
-    return FileResponse(path, media_type="application/json", filename=path.name)
+    return AppConfig(auth=auth)
 
 
 @router.get("/me")

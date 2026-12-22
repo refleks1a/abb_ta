@@ -30,6 +30,7 @@ from abb_contracts.export import (
     UrlOutcome,
     UrlReport,
 )
+from abb_contracts.refresh import CrawlStep
 from abb_scraper import __version__
 from abb_scraper.documents import DocumentConfig, extract_documents
 from abb_scraper.page import ParseFailure, language_of, parse_page
@@ -127,8 +128,10 @@ async def crawl(
     urls: Iterable[str] | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     progress: Callable[[str], None] | None = None,
+    count: Callable[[CrawlStep, int, int], None] | None = None,
 ) -> tuple[DatasetExport, CrawlReport]:
-    """Crawl the sitemap (or the given URLs). Returns the export and the per-URL report."""
+    """Crawl the sitemap (or the given URLs). Returns the export and the per-URL report.
+    `progress` gets lines to print; `count` gets every step as (step, done, total)."""
     started = datetime.now(UTC)
     log = progress or (lambda message: print(message, file=sys.stderr))
     async with httpx.AsyncClient(
@@ -169,8 +172,10 @@ async def crawl(
         total = queue.qsize()
         skipped = sum(1 for url in discovered if url in state.reports)
         log(f"{len(discovered)} URLs discovered, {total} to fetch, {skipped} skipped")
+        counted = count or (lambda step, done, total: None)
+        counted(CrawlStep.PAGES, 0, total)
         workers = [
-            asyncio.create_task(_worker(client, queue, state, config, total, log))
+            asyncio.create_task(_worker(client, queue, state, config, total, log, counted))
             for _ in range(max(1, config.concurrency))
         ]
         await queue.join()
@@ -180,7 +185,11 @@ async def crawl(
 
         if config.documents is not None:
             documents, document_reports = await extract_documents(
-                client, list(state.pages.values()), config.documents, log
+                client,
+                list(state.pages.values()),
+                config.documents,
+                log,
+                lambda done, total: counted(CrawlStep.DOCUMENTS, done, total),
             )
             state.pages.update((document.url, document) for document in documents)
             state.reports.update((report.url, report) for report in document_reports)
@@ -209,6 +218,7 @@ async def _worker(
     config: CrawlConfig,
     total: int,
     log: Callable[[str], None],
+    count: Callable[[CrawlStep, int, int], None],
 ) -> None:
     while True:
         url = await queue.get()
@@ -223,6 +233,7 @@ async def _worker(
             )
         finally:
             state.done += 1
+            count(CrawlStep.PAGES, state.done, total)
             if state.done % 100 == 0 or state.done == total:
                 log(f"  {state.done}/{total} fetched")
             queue.task_done()

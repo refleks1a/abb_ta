@@ -90,6 +90,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/snapshots/{dataset_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Export
+         * @description The export a snapshot was built from, for a browser that does not have it yet. The
+         *     chat opens on a dataset in the browser, so this is how it moves to newer data.
+         */
+        get: operations["get_export_api_snapshots__dataset_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Refresh Status
+         * @description The refresh that is running, or the last one.
+         */
+        get: operations["refresh_status_api_refresh_get"];
+        put?: never;
+        /**
+         * Start Refresh
+         * @description Collect the bank's site again in the background, about 25 minutes. When one is already
+         *     running, that one is returned (200). Operators only, as it costs embeddings.
+         */
+        post: operations["start_refresh_api_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/snapshots/{dataset_id}/cards": {
         parameters: {
             query?: never;
@@ -143,26 +189,6 @@ export interface paths {
          * @description What the page needs to know about this deployment. Nothing here is secret.
          */
         get: operations["config_api_config_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Export File
-         * @description The current dataset export, so a visitor without the file can upload it.
-         */
-        get: operations["export_file_api_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -386,7 +412,6 @@ export interface components {
          */
         AppConfig: {
             auth: components["schemas"]["FirebaseConfig"] | null;
-            export: components["schemas"]["ExportFile"] | null;
         };
         /**
          * AskRequest
@@ -537,6 +562,12 @@ export interface components {
              */
             created_at: string;
         };
+        /**
+         * CrawlStep
+         * @description What the crawl is fetching: branch lists and rates, the pages, then linked PDFs.
+         * @enum {string}
+         */
+        CrawlStep: "runtime" | "pages" | "documents";
         /** DeltaEvent */
         DeltaEvent: {
             /** Text */
@@ -590,16 +621,6 @@ export interface components {
         ErrorEvent: {
             /** Message */
             message: string;
-        };
-        /**
-         * ExportFile
-         * @description The current dataset export, for visitors who have no file to upload.
-         */
-        ExportFile: {
-            /** Name */
-            name: string;
-            /** Bytes */
-            bytes: number;
         };
         /**
          * FirebaseConfig
@@ -878,6 +899,47 @@ export interface components {
          */
         Redaction: "card_number" | "iban";
         /**
+         * RefreshJob
+         * @description One refresh. `done` of `total` counts what `step` fetches while crawling, and passages
+         *     with a vector while indexing. `dataset_id` is the new snapshot, once there is one.
+         */
+        RefreshJob: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            stage: components["schemas"]["RefreshStage"];
+            step: components["schemas"]["CrawlStep"] | null;
+            /** Done */
+            done: number;
+            /** Total */
+            total: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /** Dataset Id */
+            dataset_id: string | null;
+            /** Error */
+            error: string | null;
+        };
+        /**
+         * RefreshStage
+         * @enum {string}
+         */
+        RefreshStage: "queued" | "crawling" | "indexing" | "ready" | "failed";
+        /**
+         * RefreshStatus
+         * @description The refresh that is running, or else the last one; null when there never was one.
+         */
+        RefreshStatus: {
+            job: components["schemas"]["RefreshJob"] | null;
+        };
+        /**
          * ReplyType
          * @description `clarification`: the reply asks which product was meant, and offers `options`.
          *     `comparison`: the reply is a table, sent as `comparison` and `row` events. `places`: a
@@ -1021,7 +1083,8 @@ export interface components {
          * @description One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.
          *
          *     While indexing, `embedded_count` of `passage_count` passages have vectors; `error` says
-         *     why a failed snapshot failed.
+         *     why a failed snapshot failed. `export_bytes` is the size of the stored export, when any
+         *     browser can take it over.
          */
         SnapshotSummary: {
             /**
@@ -1057,6 +1120,8 @@ export interface components {
             embedding_dimensions: number;
             /** Error */
             error?: string | null;
+            /** Export Bytes */
+            export_bytes?: number | null;
         };
         /**
          * Source
@@ -1280,6 +1345,75 @@ export interface operations {
             };
         };
     };
+    get_export_api_snapshots__dataset_id__export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_status_api_refresh_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshStatus"];
+                };
+            };
+        };
+    };
+    start_refresh_api_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshJob"];
+                };
+            };
+        };
+    };
     list_cards_api_snapshots__dataset_id__cards_get: {
         parameters: {
             query?: {
@@ -1363,24 +1497,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AppConfig"];
                 };
-            };
-        };
-    };
-    export_file_api_export_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };

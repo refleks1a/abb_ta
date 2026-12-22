@@ -23,7 +23,8 @@ class SnapshotSummary(Contract):
     """One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.
 
     While indexing, `embedded_count` of `passage_count` passages have vectors; `error` says
-    why a failed snapshot failed.
+    why a failed snapshot failed. `export_bytes` is the size of the stored export, when any
+    browser can take it over.
     """
 
     dataset_id: UUID
@@ -39,6 +40,7 @@ class SnapshotSummary(Contract):
     embedding_model: str
     embedding_dimensions: int
     error: str | None = None
+    export_bytes: int | None = None
 
 
 class SnapshotList(Contract):

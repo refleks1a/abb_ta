@@ -52,6 +52,20 @@ services:
       retries: 20
       start_period: 5s
 
+  # Waits for "Refresh from ABB", then crawls the site and hands the export to rag.
+  refresh:
+    build:
+      context: .
+      dockerfile: scraper/Dockerfile
+    environment:
+      REFRESH_RAG_URL: http://rag:8001
+      REFRESH_LIMIT: ${REFRESH_LIMIT:-}
+    depends_on:
+      rag:
+        condition: service_healthy
+    volumes:
+      - refresh-cache:/cache
+
   api:
     build:
       context: .
@@ -65,9 +79,6 @@ services:
       APP_FIREBASE_AUTH_DOMAIN: ${APP_FIREBASE_AUTH_DOMAIN:-}
       APP_FIREBASE_APP_ID: ${APP_FIREBASE_APP_ID:-}
       APP_OPERATOR_IDS: ${APP_OPERATOR_IDS:-}
-      APP_EXPORT_FILE: ${APP_EXPORT_FILE:-}
-    volumes:
-      - ./data/exports:/exports:ro
     depends_on:
       rag:
         condition: service_healthy
@@ -85,4 +96,5 @@ services:
       start_period: 5s
 
 volumes:
+  refresh-cache:
   pgdata:

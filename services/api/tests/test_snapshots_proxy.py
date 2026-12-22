@@ -50,6 +50,7 @@ def snapshot_payload() -> dict[str, object]:
                 "embedding_model": "text-embedding-3-small",
                 "embedding_dimensions": 1536,
                 "error": None,
+                "export_bytes": 20_000_000,
             }
         ],
         "default_dataset_id": dataset_id,

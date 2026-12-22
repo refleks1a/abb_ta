@@ -13,7 +13,7 @@ from abb_rag.errors import handle_database_outages
 from abb_rag.guardrails import Moderator, OpenAIModerator
 from abb_rag.ingestion import Indexer, fail_interrupted
 from abb_rag.migrate import head_revision
-from abb_rag.routes import answer, health, search, snapshots
+from abb_rag.routes import answer, health, refresh, search, snapshots
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +61,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(snapshots.router, prefix="/v1")
     app.include_router(search.router, prefix="/v1")
+    app.include_router(refresh.router, prefix="/v1")
     app.include_router(answer.router, prefix="/v1")
     return app
 

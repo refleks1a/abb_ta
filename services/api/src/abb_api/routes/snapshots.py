@@ -7,8 +7,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
-from abb_api.identity import IdentityDep
+from abb_api.identity import IdentityDep, OperatorDep
 from abb_api.rag_client import RagClientDep, RagRejectedError, RagUnavailableError
+from abb_contracts.refresh import RefreshJob, RefreshStatus
 from abb_contracts.snapshots import (
     CardList,
     SearchRequest,
@@ -71,6 +72,39 @@ async def upload_snapshot(
 async def get_snapshot(dataset_id: UUID, rag: RagClientDep) -> SnapshotSummary:
     """One snapshot, with indexing progress while it is being built."""
     return await forward(rag.get_snapshot(dataset_id))
+
+
+@router.get("/snapshots/{dataset_id}/export", response_class=Response)
+async def get_export(dataset_id: UUID, rag: RagClientDep) -> Response:
+    """The export a snapshot was built from, for a browser that does not have it yet. The
+    chat opens on a dataset in the browser, so this is how it moves to newer data."""
+    snapshot = await forward(rag.get_snapshot(dataset_id))
+    packed = await forward(rag.export(dataset_id))
+    collected = snapshot.collected_at or snapshot.created_at
+    name = f"abb-{collected:%Y-%m-%d}.json"
+    return Response(
+        packed,
+        media_type="application/json",
+        headers={
+            "Content-Encoding": "gzip",
+            "Content-Disposition": f'attachment; filename="{name}"',
+        },
+    )
+
+
+@router.post("/refresh", status_code=status.HTTP_202_ACCEPTED)
+async def start_refresh(response: Response, rag: RagClientDep, _: OperatorDep) -> RefreshJob:
+    """Collect the bank's site again in the background, about 25 minutes. When one is already
+    running, that one is returned (200). Operators only, as it costs embeddings."""
+    code, job = await forward(rag.start_refresh())
+    response.status_code = code
+    return job
+
+
+@router.get("/refresh")
+async def refresh_status(rag: RagClientDep, _: OperatorDep) -> RefreshStatus:
+    """The refresh that is running, or the last one."""
+    return await forward(rag.refresh_status())
 
 
 @router.get("/snapshots/{dataset_id}/cards")

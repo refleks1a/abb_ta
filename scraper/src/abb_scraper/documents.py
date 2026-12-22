@@ -99,6 +99,7 @@ async def extract_documents(
     pages: list[Page],
     config: DocumentConfig,
     log: Callable[[str], None],
+    count: Callable[[int, int], None] | None = None,
 ) -> tuple[list[Page], list[UrlReport]]:
     documents: list[Page] = []
     reports: list[UrlReport] = []
@@ -113,6 +114,8 @@ async def extract_documents(
             todo.append((url, sources))
     log(f"{len(linked)} linked documents, {len(todo)} to extract")
     for done, (url, sources) in enumerate(todo, 1):
+        if count:
+            count(done, len(todo))
         payload, report = await _download(client, url, config)
         if payload is None:
             reports.append(report)

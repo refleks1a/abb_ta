@@ -24,7 +24,8 @@ export type Location = components['schemas']['Location']
 export type CardList = components['schemas']['CardList']
 export type AppConfig = components['schemas']['AppConfig']
 export type FirebaseConfig = components['schemas']['FirebaseConfig']
-export type ExportFile = components['schemas']['ExportFile']
+export type RefreshJob = components['schemas']['RefreshJob']
+export type RefreshStatus = components['schemas']['RefreshStatus']
 export type Me = components['schemas']['Me']
 export type ConversationItem = components['schemas']['ConversationItem']
 export type ConversationList = components['schemas']['ConversationList']
@@ -93,6 +94,19 @@ export const fetchConversation = (conversationId: string) =>
   request<ConversationDetail>(`/api/conversations/${conversationId}`)
 
 export const fetchSnapshots = () => request<SnapshotList>('/api/snapshots')
+
+/** A snapshot's export as the file it was, to keep in this browser. */
+export async function fetchExport(datasetId: string): Promise<File> {
+  const response = await fetch(`/api/snapshots/${datasetId}/export`)
+  if (!response.ok) throw new ApiError(response.status, await errorDetail(response, 'The export'))
+  const name = /filename="([^"]+)"/.exec(response.headers.get('Content-Disposition') ?? '')?.[1]
+  return new File([await response.blob()], name ?? 'abb.json', { type: 'application/json' })
+}
+
+export const startRefresh = () =>
+  request<RefreshJob>('/api/refresh', { method: 'POST' }, [200, 202])
+
+export const fetchRefresh = () => request<RefreshStatus>('/api/refresh')
 
 export const fetchSnapshot = (datasetId: string) =>
   request<SnapshotSummary>(`/api/snapshots/${datasetId}`)

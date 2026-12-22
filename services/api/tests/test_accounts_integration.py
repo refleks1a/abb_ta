@@ -3,7 +3,6 @@
 import json
 import os
 from collections.abc import AsyncIterator, Callable
-from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -57,6 +56,21 @@ def _rag(request: httpx.Request) -> httpx.Response:
     if request.url.path == "/v1/answer":
         body = encode_event(DeltaEvent(text="30 AZN [1].")) + encode_event(DONE)
         return httpx.Response(200, content=body)
+    if request.url.path == "/v1/refresh":
+        job = {
+            "job_id": str(uuid4()),
+            "stage": "queued",
+            "step": None,
+            "done": 0,
+            "total": 0,
+            "created_at": "2026-12-22T10:00:00Z",
+            "finished_at": None,
+            "dataset_id": None,
+            "error": None,
+        }
+        if request.method == "POST":
+            return httpx.Response(202, json=job)
+        return httpx.Response(200, json={"job": job})
     if request.method == "POST" and request.url.path == "/v1/snapshots":
         if request.url.params.get("reuse_only") == "true" and request.content != b"known":
             return httpx.Response(403, json={"detail": "only an operator can index a new one."})
@@ -72,10 +86,8 @@ def database_url() -> str:
 
 
 @pytest.fixture
-async def api(tmp_path: Path, database_url: str) -> AsyncIterator[httpx.AsyncClient]:
-    export = tmp_path / "abb.json"
-    export.write_text("{}")
-    app = create_app(accounts_settings(database_url, export_file=export), TestKeys())
+async def api(database_url: str) -> AsyncIterator[httpx.AsyncClient]:
+    app = create_app(accounts_settings(database_url), TestKeys())
     app.dependency_overrides[get_rag_client] = lambda: RagClient(
         httpx.AsyncClient(transport=httpx.MockTransport(_rag), base_url="http://rag")
     )
@@ -196,12 +208,25 @@ async def test_a_conversation_needs_an_owner(api: httpx.AsyncClient) -> None:
     assert (await api.post("/api/conversations", json=body, headers=weak)).status_code == 401
 
 
-async def test_the_page_gets_the_public_settings_and_the_export(api: httpx.AsyncClient) -> None:
+async def test_the_page_gets_the_public_settings(api: httpx.AsyncClient) -> None:
     config = (await api.get("/api/config")).json()
-    assert config["auth"]["project_id"] == "abb-test"
-    assert config["export"] == {"name": "abb.json", "bytes": 2}
-    export = await api.get("/api/export")
-    assert (export.status_code, export.text) == (200, "{}")
+    assert config == {
+        "auth": {
+            "api_key": "public-key",
+            "auth_domain": "abb-test.firebaseapp.com",
+            "project_id": "abb-test",
+            "app_id": "1:1:web:1",
+        }
+    }
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_only_an_operator_refreshes(api: httpx.AsyncClient, method: str) -> None:
+    async def call(who: dict[str, str]) -> int:
+        return (await api.request(method, "/api/refresh", headers=who)).status_code
+
+    assert [await call({}), await call(guest()), await call(account("a"))] == [401, 401, 403]
+    assert await call(account(OPERATOR)) == (200 if method == "GET" else 202)
 
 
 async def test_no_email_or_guest_id_is_stored_and_openai_gets_one_name_per_asker(

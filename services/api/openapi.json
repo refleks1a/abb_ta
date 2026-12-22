@@ -153,6 +153,85 @@
         }
       }
     },
+    "/api/snapshots/{dataset_id}/export": {
+      "get": {
+        "tags": [
+          "snapshots"
+        ],
+        "summary": "Get Export",
+        "description": "The export a snapshot was built from, for a browser that does not have it yet. The\nchat opens on a dataset in the browser, so this is how it moves to newer data.",
+        "operationId": "get_export_api_snapshots__dataset_id__export_get",
+        "parameters": [
+          {
+            "name": "dataset_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Dataset Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/refresh": {
+      "get": {
+        "tags": [
+          "snapshots"
+        ],
+        "summary": "Refresh Status",
+        "description": "The refresh that is running, or the last one.",
+        "operationId": "refresh_status_api_refresh_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshStatus"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "snapshots"
+        ],
+        "summary": "Start Refresh",
+        "description": "Collect the bank's site again in the background, about 25 minutes. When one is already\nrunning, that one is returned (200). Operators only, as it costs embeddings.",
+        "operationId": "start_refresh_api_refresh_post",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshJob"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/snapshots/{dataset_id}/cards": {
       "get": {
         "tags": [
@@ -272,21 +351,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/api/export": {
-      "get": {
-        "tags": [
-          "accounts"
-        ],
-        "summary": "Export File",
-        "description": "The current dataset export, so a visitor without the file can upload it.",
-        "operationId": "export_file_api_export_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response"
           }
         }
       }
@@ -824,23 +888,12 @@
                 "type": "null"
               }
             ]
-          },
-          "export": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ExportFile"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "auth",
-          "export"
+          "auth"
         ],
         "title": "AppConfig",
         "description": "Set per deployment. Without `auth` there are no accounts and everything is open."
@@ -1159,6 +1212,16 @@
         ],
         "title": "ConversationSummary"
       },
+      "CrawlStep": {
+        "type": "string",
+        "enum": [
+          "runtime",
+          "pages",
+          "documents"
+        ],
+        "title": "CrawlStep",
+        "description": "What the crawl is fetching: branch lists and rates, the pages, then linked PDFs."
+      },
       "DeltaEvent": {
         "properties": {
           "text": {
@@ -1320,26 +1383,6 @@
           "message"
         ],
         "title": "ErrorEvent"
-      },
-      "ExportFile": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "bytes": {
-            "type": "integer",
-            "title": "Bytes"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "bytes"
-        ],
-        "title": "ExportFile",
-        "description": "The current dataset export, for visitors who have no file to upload."
       },
       "FirebaseConfig": {
         "properties": {
@@ -1995,6 +2038,123 @@
         "title": "Redaction",
         "description": "Sensitive data the API removed from a question before storing or sending it."
       },
+      "RefreshJob": {
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/RefreshStage"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CrawlStep"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "dataset_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job_id",
+          "stage",
+          "step",
+          "done",
+          "total",
+          "created_at",
+          "finished_at",
+          "dataset_id",
+          "error"
+        ],
+        "title": "RefreshJob",
+        "description": "One refresh. `done` of `total` counts what `step` fetches while crawling, and passages\nwith a vector while indexing. `dataset_id` is the new snapshot, once there is one."
+      },
+      "RefreshStage": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "crawling",
+          "indexing",
+          "ready",
+          "failed"
+        ],
+        "title": "RefreshStage"
+      },
+      "RefreshStatus": {
+        "properties": {
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefreshJob"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job"
+        ],
+        "title": "RefreshStatus",
+        "description": "The refresh that is running, or else the last one; null when there never was one."
+      },
       "ReplyType": {
         "type": "string",
         "enum": [
@@ -2360,6 +2520,17 @@
               }
             ],
             "title": "Error"
+          },
+          "export_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Bytes"
           }
         },
         "additionalProperties": false,
@@ -2378,7 +2549,7 @@
           "embedding_dimensions"
         ],
         "title": "SnapshotSummary",
-        "description": "One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.\n\nWhile indexing, `embedded_count` of `passage_count` passages have vectors; `error` says\nwhy a failed snapshot failed."
+        "description": "One indexed copy of the ABB corpus. Conversations are pinned to a `dataset_id`.\n\nWhile indexing, `embedded_count` of `passage_count` passages have vectors; `error` says\nwhy a failed snapshot failed. `export_bytes` is the size of the stored export, when any\nbrowser can take it over."
       },
       "Source": {
         "properties": {

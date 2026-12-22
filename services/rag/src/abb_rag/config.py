@@ -56,6 +56,12 @@ class Settings(BaseSettings):
     answer_max_output_tokens: int = Field(
         default=2500, description="Cap on answer tokens, including any reasoning tokens"
     )
+    refresh_min_share: float = Field(
+        default=0.8,
+        ge=0,
+        le=1,
+        description="A refresh with a smaller share of the current page count is refused",
+    )
     moderation_model: str | None = Field(
         default="omni-moderation-latest",
         description="OpenAI moderation model that screens questions; empty turns screening off",

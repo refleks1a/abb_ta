@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ApiError,
-  type ExportFile,
+  fetchExport,
   fetchSnapshot,
+  fetchSnapshots,
   type SnapshotSummary,
   uploadSnapshot,
 } from './api/client'
+import { Refresh } from './Refresh'
 import {
   gzip,
   loadDataset,
@@ -105,13 +107,26 @@ function useSnapshot(datasetId: string | undefined): Tracked {
 }
 
 export function Dataset({
-  offered,
+  operator,
   onReady,
 }: {
-  /** The current export, for a visitor who has no file. */
-  offered: ExportFile | null
+  operator: boolean
   onReady: (datasetId: string | null) => void
 }) {
+  // The snapshot new chats use by default: a visitor without a file can take it over, and
+  // one with older data is offered the newer.
+  const [current, setCurrent] = useState<SnapshotSummary | null>(null)
+  const lookUp = useCallback(() => {
+    fetchSnapshots()
+      .then((list) =>
+        setCurrent(
+          list.snapshots.find((one) => one.dataset_id === list.default_dataset_id) ?? null,
+        ),
+      )
+      .catch(() => undefined) // only an offer; the page works without it
+  }, [])
+  useEffect(lookUp, [lookUp])
+
   const [phase, setPhase] = useState<Phase>({ state: 'loading' })
   const input = useRef<HTMLInputElement>(null)
   // A dataset stays in use when a later upload was refused.
@@ -163,6 +178,16 @@ export function Dataset({
     [index],
   )
 
+  const takeCurrent = async () => {
+    if (!current) return
+    setPhase({ state: 'working', step: 'Fetching the current data…' })
+    try {
+      await choose(await fetchExport(current.dataset_id), stored)
+    } catch (error) {
+      setPhase({ state: 'error', message: errorText(error), dataset: stored })
+    }
+  }
+
   const forget = () => {
     removeDataset()
     onReady(null)
@@ -198,18 +223,24 @@ export function Dataset({
         </p>
         <div className="actions">
           {picker}
-          {offered && (
-            <a className="button" href="/api/export" download={offered.name}>
-              Download the current export ({mib(offered.bytes)})
-            </a>
+          {current?.export_bytes && (
+            <button type="button" onClick={() => void takeCurrent()}>
+              Use the current data ({mib(current.export_bytes)}, collected{' '}
+              {date(current.collected_at ?? '')})
+            </button>
           )}
         </div>
+        {operator && <Refresh onDone={lookUp} />}
       </>
     )
   }
 
   const dataset = phase.state === 'stored' ? phase.dataset : phase.dataset!
   const { meta } = dataset
+  const newer =
+    current?.export_bytes &&
+    current.dataset_id !== meta.datasetId &&
+    Date.parse(current.collected_at ?? '') > Date.parse(meta.generatedAt)
   const indexFailed = snapshot?.status === 'failed'
   // Offer to send the stored copy when it is intact and the last attempt did not produce a
   // snapshot (never sent, sending failed, indexing failed, or the server lost it).
@@ -218,6 +249,14 @@ export function Dataset({
   return (
     <>
       {phase.state === 'error' && <p className="error">{phase.message}</p>}
+      {newer && (
+        <p className="note offer">
+          Newer data is available, collected {date(current.collected_at ?? '')}.{' '}
+          <button type="button" onClick={() => void takeCurrent()}>
+            Use it in new chats
+          </button>
+        </p>
+      )}
       <dl className="facts">
         <dt>File</dt>
         <dd>
@@ -252,6 +291,7 @@ export function Dataset({
           Remove from browser
         </button>
       </div>
+      {operator && <Refresh onDone={lookUp} />}
     </>
   )
 }

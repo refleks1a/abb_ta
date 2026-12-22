@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 abb-scrape = "abb_scraper.cli:main"
+abb-refresh = "abb_scraper.worker:main"
 
 [build-system]
 requires = ["hatchling"]

@@ -25,10 +25,11 @@ from abb_rag.ingestion import (
     checksum_of,
     decode_body,
     find_reusable,
+    keep_export,
     new_dataset,
     parse_export,
 )
-from abb_rag.models import Dataset
+from abb_rag.models import Dataset, Export
 
 router = APIRouter(tags=["snapshots"])
 
@@ -72,10 +73,14 @@ EmbedderDep = Annotated[Embedder, Depends(get_embedder)]
 @router.get("/snapshots")
 async def list_snapshots(session: SessionDep) -> SnapshotList:
     """All snapshots, newest first. The default for new chats is the latest published one."""
-    datasets = (await session.scalars(select(Dataset).order_by(Dataset.created_at.desc()))).all()
+    rows = await session.execute(
+        select(Dataset, Export.size_bytes)
+        .join(Export, Export.dataset_id == Dataset.id, isouter=True)
+        .order_by(Dataset.created_at.desc())
+    )
     default = await default_dataset(session)
     return SnapshotList(
-        snapshots=[summary(dataset) for dataset in datasets],
+        snapshots=[summary(dataset, size) for dataset, size in rows],
         default_dataset_id=default.id if default else None,
     )
 
@@ -97,13 +102,15 @@ async def upload_snapshot(
     it is `ready` or `failed`. Uploading the same file again returns the existing snapshot.
     With `reuse_only`, a file that has none is refused and nothing is indexed."""
     try:
-        body = await _read_body(request)
+        body = await read_body(request)
         data = await asyncio.to_thread(decode_body, body, request.headers.get("content-encoding"))
         checksum = await asyncio.to_thread(checksum_of, data)
         existing = await find_reusable(session, checksum, indexer.embedder)
         if existing:
+            await keep_export(session, existing.id, data)  # one from before exports were kept
+            await session.commit()
             response.status_code = status.HTTP_200_OK
-            return summary(existing)
+            return summary(existing, await _export_size(session, existing.id))
         if reuse_only:
             raise UploadError(
                 403, "This export is not indexed yet, and only an operator can index a new one."
@@ -113,10 +120,12 @@ async def upload_snapshot(
         raise HTTPException(exc.status_code, str(exc)) from exc
     dataset = new_dataset(export, checksum, indexer.embedder)
     session.add(dataset)
+    await session.flush()
+    await keep_export(session, dataset.id, data)
     await session.commit()
     await session.refresh(dataset)
     indexer.start(dataset.id, export)
-    return summary(dataset)
+    return summary(dataset, len(data))
 
 
 @router.get("/snapshots/{dataset_id}")
@@ -124,7 +133,22 @@ async def get_snapshot(dataset_id: UUID, session: SessionDep) -> SnapshotSummary
     dataset = await session.get(Dataset, dataset_id, populate_existing=True)
     if dataset is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such snapshot.")
-    return summary(dataset)
+    return summary(dataset, await _export_size(session, dataset_id))
+
+
+@router.get("/snapshots/{dataset_id}/export", response_class=Response)
+async def get_export(dataset_id: UUID, session: SessionDep) -> Response:
+    """The export a snapshot was built from, byte for byte once unzipped."""
+    export = await session.get(Export, dataset_id)
+    if export is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This snapshot has no stored export.")
+    return Response(
+        export.gzip, media_type="application/json", headers={"Content-Encoding": "gzip"}
+    )
+
+
+async def _export_size(session: AsyncSession, dataset_id: UUID) -> int | None:
+    return await session.scalar(select(Export.size_bytes).where(Export.dataset_id == dataset_id))
 
 
 @router.get("/snapshots/{dataset_id}/cards")
@@ -149,7 +173,7 @@ async def default_dataset(session: AsyncSession) -> Dataset | None:
     return (await session.scalars(query)).first()
 
 
-def summary(dataset: Dataset) -> SnapshotSummary:
+def summary(dataset: Dataset, export_bytes: int | None = None) -> SnapshotSummary:
     return SnapshotSummary(
         dataset_id=dataset.id,
         status=SnapshotStatus(dataset.status),
@@ -164,10 +188,11 @@ def summary(dataset: Dataset) -> SnapshotSummary:
         embedding_model=dataset.embedding_model,
         embedding_dimensions=dataset.embedding_dimensions,
         error=dataset.error,
+        export_bytes=export_bytes,
     )
 
 
-async def _read_body(request: Request) -> bytes:
+async def read_body(request: Request) -> bytes:
     """The request body, refused as soon as it passes the size limit."""
     chunks: list[bytes] = []
     size = 0
