@@ -39,5 +39,31 @@ uv run python scripts/check_retrieval.py --mode dense    # the dense baseline
 ```
 
 On 2026-12-22, hybrid search found the evidence for 22 of 22 dev cases and dense search for
-12 (see the [decision log](../DECISION_LOG.md)). Tune on `dev` only; the `holdout` split is
+13 (see the [decision log](../DECISION_LOG.md)). Tune on `dev` only; the `holdout` split is
 for the final check on Day 6.
+
+## Conversations
+
+`conversations.jsonl` holds 17 conversations that check what kind of reply each turn gets.
+Turns are asked in order, and each sees the real replies before it.
+
+| Field of a turn | Meaning |
+|---|---|
+| `question` | Asked as written; `pick` instead clicks the offered option that holds this text |
+| `compare` | Card IDs, as the card pickers send them |
+| `reply` | The kind of reply allowed: `answer`, `clarification` or `comparison`, or a list of them |
+| `contains`, `excludes` | Facts the reply must, or must not, state |
+| `options`, `cards`, `tool`, `guardrail` | Options offered, cards compared, a tool used, the guardrail that fired |
+
+`scripts/check_answers.py` runs these and the dev cases against the real answer model. It
+also checks the reply's language, and that each dev answer cites a passage holding its
+evidence. It calls the RAG service's code directly, so no test question is stored. A run is
+52 replies, takes about 15 seconds and costs about $0.02:
+
+```bash
+uv run --env-file .env python scripts/check_answers.py            # once
+uv run --env-file .env python scripts/check_answers.py --runs 4   # to see how stable it is
+```
+
+The model does not reply the same way every time, so judge a change by several runs. The
+conversations were tuned on; the `holdout` cases are the unseen test.
