@@ -20,7 +20,8 @@ frontend/dist/
 !.env.example
 
 # Scraper output and local exports
-data/
+data/*
+!data/abb-2026-12-20.json.gz
 
 # OS / editors
 .DS_Store
@@ -29,6 +30,3 @@ data/
 
 # Deployment settings, with the database owner's password
 deploy/.env.deploy
-
-# The export, unpacked for uploading
-data/*.json
