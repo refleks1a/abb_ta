@@ -33,6 +33,8 @@ def test_valid_numbers_are_removed(question: str, cleaned: str, removed: list[st
         "+994 (12) 493 00 91, 994124930091",
         "Kredit 300 - 30 000 AZN, 21.12.2026, SWIFT IBAZAZ2X, AZ1005 Bakı",
         "TamKart Classic 18.40% - 41.60%",
+        "Kart AZ21 İstanbulda bankomat var",  # an IBAN's shape, but for the "İ"
+        "FS12 İstanbul filialı haradadır",
     ],
 )
 def test_other_numbers_are_kept(question: str) -> None:

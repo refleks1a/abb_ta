@@ -6,6 +6,7 @@ name: abb-assistant
 services:
   db:
     image: pgvector/pgvector:pg17
+    restart: on-failure
     # Searches run in parallel workers that share memory; Docker's 64 MB run out at about eight
     # searches at once.
     shm_size: 256mb

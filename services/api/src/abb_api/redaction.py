@@ -16,7 +16,8 @@ IBAN_MARK = "[IBAN removed]"
 # 13 to 19 digits, optionally grouped by single spaces or dashes, not touching other digits.
 _CARD = re.compile(r"(?<![\d-])\d(?:[ -]?\d){12,18}(?![\d-])")
 # Country code, check digits, then 11 to 30 letters or digits, optionally grouped by spaces.
-_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b", re.IGNORECASE)
+# ASCII only: ignoring case, `[A-Z]` would also take "İ", which has no place in an IBAN.
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b", re.IGNORECASE | re.ASCII)
 
 
 def luhn_valid(digits: str) -> bool:

@@ -6,6 +6,7 @@ leaves every chat and citation as it was.
 """
 
 import logging
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -24,6 +25,9 @@ log = logging.getLogger(__name__)
 ACTIVE = (RefreshStage.QUEUED, RefreshStage.CRAWLING, RefreshStage.INDEXING)
 # The worker reports every few seconds; after this long without a word it is gone.
 SILENCE = timedelta(minutes=2)
+# Kinds of places with at least this many entries are also counted on their own.
+MANY = 100
+KINDS = {"branch": "branches", "atm": "ATMs", "payment_terminal": "payment terminals"}
 NO_WORKER = "No refresh worker picked this up. Is the `refresh` service running?"
 WORKER_GONE = "The refresh worker stopped before it finished."
 
@@ -131,18 +135,23 @@ async def too_small(
     branches and ATMs: the site was down, or answered with errors, for part of the crawl."""
     if current is None:
         return None
-    count = select(func.count()).select_from(ServicePoint)
-    points = await session.scalar(count.where(ServicePoint.dataset_id == current.id)) or 0
+    count = select(ServicePoint.kind, func.count()).group_by(ServicePoint.kind)
+    rows = await session.execute(count.where(ServicePoint.dataset_id == current.id))
+    before = {kind: number for kind, number in rows}
+    now = Counter(point.kind.value for point in crawled.service_points)
     # The lists of branches and ATMs count as pages of the snapshot, though not of the export.
     lists = {point.source_url for point in crawled.service_points}
     pages = len({page.canonical_url for page in crawled.pages} | lists)
-    for found, before, what in (
+    compared = [
         (pages, current.page_count, "pages"),
-        (len(crawled.service_points), points, "branches and ATMs"),
-    ):
-        if found < before * share:
+        (now.total(), sum(before.values()), "branches and ATMs"),
+        # In the total, 2,800 ATMs would hide that every branch is gone.
+        *((now[kind], before.get(kind, 0), what) for kind, what in KINDS.items()),
+    ]
+    for index, (found, used, what) in enumerate(compared):
+        if found < used * share and (index < 2 or used >= MANY):
             return (
-                f"The crawl returned only {found:,} {what}, against {before:,} in the data in "
+                f"The crawl returned only {found:,} {what}, against {used:,} in the data in "
                 "use, which stays."
             )
     return None

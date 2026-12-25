@@ -19,6 +19,7 @@ from rag_test_support import delete_test_snapshots, export_payload, upload, wait
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from abb_rag import refresh
 from abb_rag.config import Settings
 from abb_rag.embeddings import EmbeddingError, HashEmbedder
 from abb_rag.main import create_app
@@ -252,6 +253,25 @@ def test_a_crawl_without_the_atms_is_refused_even_with_every_page(client: TestCl
     export["service_points"] = []
     assert _hand_over(client, job["job_id"], json.dumps(export).encode()) == 422
     assert "only 0 branches and ATMs, against 1" in _status(client)["error"]
+
+
+def test_a_crawl_without_the_branches_is_refused_even_with_every_atm(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(refresh, "MANY", 2)
+    export = json.loads(export_payload(uuid4().hex))
+    [atm] = export["service_points"]
+    branches = [{**atm, "id": f"branch:{n}", "kind": "branch"} for n in range(2)]
+    atms = [{**atm, "id": f"atm:{n}"} for n in range(20)]
+    export["service_points"] = [*branches, *atms]
+    _, used = upload(client, json.dumps(export).encode())
+    wait_ready(client, used["dataset_id"])
+    _start(client)
+    job = _claim(client)
+    assert job is not None
+    export["service_points"] = atms
+    assert _hand_over(client, job["job_id"], json.dumps(export).encode()) == 422
+    assert "only 0 branches, against 2" in _status(client)["error"]
 
 
 def test_a_broken_export_fails_the_refresh(client: TestClient) -> None:

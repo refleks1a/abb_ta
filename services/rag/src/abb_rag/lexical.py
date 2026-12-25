@@ -10,7 +10,7 @@ Many people type Azerbaijani without its own letters ("voen" for "VÖEN"), so bo
 compared without them: "ə" counts as "e", "ş" as "s", and so on (`fold`).
 
 Passages are indexed with their page title and headings at weight A and their text at
-weight B (see `LEXICAL_DOCUMENT`), so a word in a title counts more than one in the body.
+weight B (see `LEXICAL_SQL`), so a word in a title counts more than one in the body.
 """
 
 import re

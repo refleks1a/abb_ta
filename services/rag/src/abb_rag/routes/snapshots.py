@@ -58,13 +58,13 @@ IndexerDep = Annotated[Indexer, Depends(get_indexer)]
 
 def get_embedder(request: Request) -> Embedder:
     """The embedder for questions; there is none without an OpenAI key."""
-    indexer: Indexer | None = request.app.state.indexer
-    if indexer is None:
+    embedder: Embedder | None = request.app.state.question_embedder
+    if embedder is None:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "Search and answers are unavailable: OPENAI_API_KEY is not set for the RAG service.",
         )
-    return indexer.embedder
+    return embedder
 
 
 EmbedderDep = Annotated[Embedder, Depends(get_embedder)]

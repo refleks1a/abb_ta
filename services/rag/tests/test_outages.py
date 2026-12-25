@@ -1,5 +1,6 @@
 """Requests the RAG service cannot serve say why: no database, or no OpenAI key."""
 
+import asyncio
 from uuid import uuid4
 
 import httpx
@@ -22,6 +23,15 @@ async def _call(settings: Settings, method: str, path: str, **kwargs: object) ->
         httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://rag") as rag,
     ):
         return await rag.request(method, path, **kwargs)  # type: ignore[arg-type]
+
+
+async def test_questions_do_not_wait_behind_the_indexing() -> None:
+    app = create_app(Settings(database_url=UNREACHABLE, OPENAI_API_KEY="sk-test"))
+    async with app.router.lifespan_context(app):
+        indexing, questions = app.state.indexer.embedder, app.state.question_embedder
+        await indexing._budget.acquire(indexing._budget.per_minute)  # the minute is used up
+        async with asyncio.timeout(1):
+            await questions._budget.acquire(10)
 
 
 async def test_an_unreachable_database_is_a_503_with_a_reason() -> None:
