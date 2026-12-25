@@ -36,7 +36,7 @@ def card() -> Page:
 
 
 def test_tariff_value_is_traceable_to_its_cms_row(card: Page) -> None:
-    """ROADMAP Day 1: a fee keeps its product, row label, qualifiers and CMS identity."""
+    """A fee keeps its product, row label, qualifiers and CMS identity."""
     tariffs = next(b for b in card.blocks if isinstance(b, TermsBlock) and b.caption == "Tariflər")
     commission = next(term for term in tariffs.items if term.label == "Komissiya")
 

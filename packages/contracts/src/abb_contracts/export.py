@@ -6,7 +6,7 @@ question with its answer, and repeat table headers, units, and footnotes on ever
 abb-bank.az is rendered by Next.js from a headless CMS. Product tariff tabs and FAQ answers
 exist only in the page's React Server Components payload, not in the rendered HTML, so the
 scraper maps the page entry's CMS `sections` components to these blocks and records each
-block's component and CMS id for tracing (DECISION_LOG.md, 2026-12-20).
+block's component and CMS id for tracing.
 
 Some content never appears in a page's payload: the browser loads it at runtime (branch and
 ATM lists, cashback categories, calculator rates, currency rates). The scraper fetches those

@@ -1,11 +1,11 @@
 # Session log
 
-Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
+Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the decision log and update the roadmap when a milestone passes its acceptance check.
 
 ## 2026-12-24 — Day 7: checked against the brief, and what that found was fixed
 
-- **Resume here.** Rehearse with [DEMO.md](./DEMO.md), try a Google sign-in once, look at the CI run on GitHub, and hand the project to HR.
-- **Work completed.** Every requirement of the brief was compared with the code; none is missing. The fixes are in the [decision log](./DECISION_LOG.md) entry "Review before the hand-in". The page has its first automated tests (Vitest), also in CI. README, architecture record and the other documents were brought up to date.
+- **Resume here.** Rehearse with DEMO.md, try a Google sign-in once, look at the CI run on GitHub, and hand the project to HR.
+- **Work completed.** Every requirement of the brief was compared with the code; none is missing. The fixes are in the decision log entry "Review before the hand-in". The page has its first automated tests (Vitest), also in CI. README, architecture record and the other documents were brought up to date.
 - **Results.** **Tests:** 392 for the services and the scraper, 15 for the page.
 - **Open items.**
   - The page's own text is English only, though answers come in three languages.
@@ -14,9 +14,9 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 
 ## 2026-12-22 — Day 6: no hosting, a fair measurement, a clean install
 
-- **Resume here.** Day 7: rehearse with [DEMO.md](./DEMO.md), check every point of the brief once more, and prepare what goes to HR. A reviewer finds the data in `data/abb-2026-12-20.json.gz`; the README says how to use it.
+- **Resume here.** Day 7: rehearse with DEMO.md, check every point of the brief once more, and prepare what goes to HR. A reviewer finds the data in `data/abb-2026-12-20.json.gz`; the README says how to use it.
 - **Work completed.** Usage limits and the retirement of old snapshots (both off by default), deployment scripts for Cloud Run and Neon (never run on the real services), a full content security policy, `scripts/make_cases.py` with 120 generated questions, the grader's kinds of mistakes, the demo script. **Tests:** 380.
-- **Decisions.** See the [decision log](./DECISION_LOG.md): the demo runs from the user's Mac; 8 passages and the small embedding model stay.
+- **Decisions.** See the decision log: the demo runs from the user's Mac; 8 passages and the small embedding model stay.
 - **Results.** On 60 unseen questions: 83% of answers fully right, 7% wrong. The Day 6 acceptance passed on a clean install.
 - **Open items.** With the new security policy, a fresh Google sign-in has to be tried once by the user.
 
@@ -29,7 +29,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **Traces and metrics:** `telemetry.py` in both services.
   - **Keyword search without Azerbaijani's own letters.** Migration 0005.
   - **Tests:** 354 (36 new), after a review that fixed five problems (see the decision log).
-- **Decisions.** See the [decision log](./DECISION_LOG.md): hybrid search and gpt-6-luna stay; no re-ranker (decided with the user).
+- **Decisions.** See the decision log: hybrid search and gpt-6-luna stay; no re-ranker (decided with the user).
 - **Results.** The Day 5 acceptance passed; details in the roadmap.
 - **Failures and recovery.** With eight searches at once PostgreSQL ran out of shared memory. Compose now gives it 256 MB.
 - **Open items.**
@@ -46,7 +46,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **RAG service:** `reuse_only` on uploads.
   - **Frontend:** `SignIn.tsx`, `Account.tsx`, `MyConversations.tsx`, `session.ts`, `firebase.ts` (its own chunk). `Chat.tsx` was split into `turns.ts` and `TurnView.tsx`.
   - **Tests:** 318 (37 new).
-- **Decisions.** See the [decision log](./DECISION_LOG.md): accounts.
+- **Decisions.** See the decision log: accounts.
 - **Failures and recovery.** A refused upload replaced the working dataset in the browser; found in the acceptance check and fixed.
 - **Open items.**
   - `scripts/check_retrieval.py` still works with accounts on, because `/api/search` is open until the usage limits of Day 6.
@@ -70,7 +70,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **Contracts and API:** `location` on questions, the `places` event, the reply types `places` and `location_request`; nothing about a shared position is stored.
   - **Frontend:** `PlacesList.tsx`, `ShareLocation.tsx`; the outcome "Asked back" covers both kinds of question back.
   - **Evaluation:** 9 location conversations (30 conversations in all). **Tests:** 259 (49 new).
-- **Decisions.** See the [decision log](./DECISION_LOG.md): location questions.
+- **Decisions.** See the decision log: location questions.
 - **Results.** The whole Day 4 acceptance passed. `scripts/check_answers.py`: 216 of 216 replies as expected over 3 runs (22 dev cases, 30 conversations), on cases that were tuned on. 25 people asking at once: none failed.
 - **Housekeeping.** The 17 test questions were deleted from the local database at the user's request; it now holds none.
 - **Open items.**
@@ -101,7 +101,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **Frontend:** `ComparePicker.tsx`, `ComparisonTable.tsx`, option buttons, a line for each step, the sixth chart series.
   - **Evaluation:** `eval/conversations.jsonl` (17 conversations) and `scripts/check_answers.py`.
   - **Tests:** 195 (41 new).
-- **Decisions.** See the [decision log](./DECISION_LOG.md): the bounded tool loop.
+- **Decisions.** See the decision log: the bounded tool loop.
 - **Results.** 156 of 156 replies as expected over 3 runs, on cases that were tuned on. The conversation part of the Day 4 acceptance passed in Chrome.
 - **Failures and recovery.**
   - **An English comparison came back in Russian,** seen only in Chrome: the comparison prompt did not state the language, and the script skipped tables. Both are fixed, and the case is now in the conversations.
@@ -113,7 +113,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 
 ## 2026-12-22 — Day 4, checkpoint 1 done: hybrid search, a 31-case evaluation set, prompt version 2
 
-- **Resume here.** Day 4, checkpoint 2 (conversation): the API sends the last 3 turns, and the answer model gets the tools (search again, list cards, ask which card, compare). The design and its measurements are in the [decision log](./DECISION_LOG.md); the plan's checkpoints are in the roadmap. Snapshot `87e0ee80…` is still the one in use.
+- **Resume here.** Day 4, checkpoint 2 (conversation): the API sends the last 3 turns, and the answer model gets the tools (search again, list cards, ask which card, compare). The design and its measurements are in the decision log; the plan's checkpoints are in the roadmap. Snapshot `87e0ee80…` is still the one in use.
 - **Work completed.**
   - **Contracts:** `SearchMode`; `SearchRequest.mode` (hybrid by default) and `SearchResponse.mode`; `AnswerRequest.safety_identifier`.
   - **RAG service:**
@@ -126,7 +126,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **API:** idle RAG connections dropped after 20 s (below the RAG server's 30 s); the reason for a 502 is logged; `safety_identifier` is a hash of the conversation ID.
   - **Evaluation:** `eval/cases/day4.jsonl` adds 25 cases (31 in all: 22 dev, 9 holdout, 3 follow-ups); `scripts/check_retrieval.py` gains `--mode`, `--split` and follow-ups.
   - **Tests:** 154 (23 new): query terms and phrases, the Azerbaijani address of a page, keyword matches on word forms, Azerbaijani versions, one copy per text, the tie rule, the weight-A words, dense mode, `mode` forwarded, the safety identifier end to end.
-- **Decisions.** See the [decision log](./DECISION_LOG.md): hybrid search, and the answer model deciding what it needs instead of a rewrite step.
+- **Decisions.** See the decision log: hybrid search, and the answer model deciding what it needs instead of a rewrite step.
 - **Results.**
   - **Retrieval, dev cases:** hybrid 22 of 22, dense 12 of 22.
   - **Answers through the API:** the SWIFT code and the head office are answered with citations; the TamKart Max grace period is answered as 60 days, with the English summary's "24 months" pointed out.
@@ -159,8 +159,8 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
     - `RecentQuestions.tsx`, `SourcePanel.tsx` (shared), `outcomes.ts`;
     - the fifth chart series.
   - **Tests:** 131 (24 new): replacement and its language, declined and failed moderation, removals including look-alikes that fail the checks, and the table's order, paging, filters and limits.
-- **Decisions.** See the [decision log](./DECISION_LOG.md): guardrails, and the Recent questions table. The architecture record gains an "Audience" note.
-- **Results.** The [roadmap](./ROADMAP.md) Day 3b acceptance passed in Chrome.
+- **Decisions.** See the decision log: guardrails, and the Recent questions table. The architecture record gains an "Audience" note.
+- **Results.** The roadmap Day 3b acceptance passed in Chrome.
 - **Failures and recovery.**
   - **Test card number:** the first one, made up by hand, failed the Luhn check and was kept, as designed; the test used a valid one.
   - **Empty answer cell:** a stopped question with no text showed an empty cell; it now shows a dash.
@@ -196,8 +196,8 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
     - `Chat.tsx`: streamed answers, citation buttons, the source panel, Stop and New conversation;
     - `Insights.tsx`: Recharts stacked bars, tiles and a table view, loaded apart from the chat.
   - **Tests:** 99 in all, including the API's chat and analytics integration tests with a scripted RAG stream.
-- **Decisions.** See the [decision log](./DECISION_LOG.md): the answer model, streaming and recording, trace IDs and logs, and the interaction chart.
-- **Results.** See the Day 3 acceptance in the [roadmap](./ROADMAP.md). Each answer costs about $0.0002, and the logs hold no question or answer text.
+- **Decisions.** See the decision log: the answer model, streaming and recording, trace IDs and logs, and the interaction chart.
+- **Results.** See the Day 3 acceptance in the roadmap. Each answer costs about $0.0002, and the logs hold no question or answer text.
 - **Failures and recovery.**
   - **Chart:** the first version showed only hours with questions, and it refreshed before a stopped answer was recorded. The server now fills empty periods, and the chart reads again while an answer is in progress.
   - **Stop test:** the first Stop click came after the answer had finished, so it was repeated with a longer question.
@@ -214,7 +214,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **"Index again":** offered only for a verified copy, and after a failed send.
   - **API errors:** the API forwards the RAG service's stated 502 and 503 reasons.
   - **Tests:** 2 new.
-- **Decisions.** See the [decision log](./DECISION_LOG.md): "Review of Days 1 and 2", plus updates to the chunking and frozen-export entries.
+- **Decisions.** See the decision log: "Review of Days 1 and 2", plus updates to the chunking and frozen-export entries.
 - **Results.**
   - **Checks:** the clean clone passes CI; no secrets are in the history; passage text is clean; packing round-trips.
   - **Re-index:** through the browser, 19,502 passages in 92 s. 15,608 vectors were reused, and 3,885 inputs were embedded because the network titles changed.
@@ -245,7 +245,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
     - `Search.tsx`.
   - **Scripts:** `scripts/check_retrieval.py`.
   - **Tests:** 79 in all, including the RAG service's integration tests for upload, reuse, failed-run recovery and search.
-- **Decisions.** See the [decision log](./DECISION_LOG.md), entries dated 2026-12-20: browser storage; structure-aware passages; embedding reuse and pacing; the frozen export and the dense baseline.
+- **Decisions.** See the decision log, entries dated 2026-12-20: browser storage; structure-aware passages; embedding reuse and pacing; the frozen export and the dense baseline.
 - **Results.**
   - **Chrome:**
     - localStorage quota: 5.23 M characters;
@@ -281,7 +281,7 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
   - **Export:** schema version 2.
   - **Tests:** 54 unit tests and 3 integration tests.
   - **Repository:** created and pushed to `github.com/refleks1a/abb_ta` (private).
-- **Decisions.** See the [decision log](./DECISION_LOG.md), entries dated 2026-12-20: runtime data and service points; linked PDFs; the second full crawl; report pages (latest edition of each periodic report, chosen by the user).
+- **Decisions.** See the decision log, entries dated 2026-12-20: runtime data and service points; linked PDFs; the second full crawl; report pages (latest edition of each periodic report, chosen by the user).
 - **Results.**
   - **Third full crawl:** 3,558 pages, 138 documents, 3,894 service points with coordinates; 182 runtime requests with no failures.
   - **Size:** 19.1 MiB, 4.2 MiB gzipped.
@@ -298,9 +298,9 @@ Read the newest dated entry when resuming work. At the end of a session, add a h
 
 ## 2026-12-17 — Planning complete, ready for Day 1
 
-**Resume here.** Inspect two real ABB card pages and their linked tariff information. Capture one fee with its product, unit, condition, and source location. Use this example to check whether the scraper preserves enough context for a correct citation. Then bring up the local stack and pass a request between the two services. [Day 1 milestone](./ROADMAP.md#day-1--inspect-the-source-and-establish-the-development-environment)
+**Resume here.** Inspect two real ABB card pages and their linked tariff information. Capture one fee with its product, unit, condition, and source location. Use this example to check whether the scraper preserves enough context for a correct citation. Then bring up the local stack and pass a request between the two services. Day 1 milestone
 
-**Work completed.** Reviewed the [ABB assignment](./ABB_DS_SW_CASE_STUDY.docx) and the role requirements. Wrote the [architecture record](./ARCHITECTURE.md), seeded the decision log with five initial choices and their planned checks, and set a seven-day roadmap. The first end-to-end demo is targeted for Day 3: upload a real export, ask a question, inspect its source, and see the interaction in a chart.
+**Work completed.** Reviewed the ABB assignment and the role requirements. Wrote the [architecture record](./ARCHITECTURE.md), seeded the decision log with five initial choices and their planned checks, and set a seven-day roadmap. The first end-to-end demo is targeted for Day 3: upload a real export, ask a question, inspect its source, and see the interaction in a chart.
 
 **Decisions to carry forward.**
 

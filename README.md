@@ -30,12 +30,11 @@ browser ──► api (FastAPI, serves the React build) ──HTTP/JSON──►
 | `db/init/` | One-time database setup: per-service roles and schemas, pgvector, test DB |
 | `eval/` | Labeled questions and conversations, and the recorded results of every comparison |
 | `scripts/` | The programs that run those evaluations, and small checks |
-| `data/` | An export of the site from 20 December 2026, ready to upload |
 | `deploy/` | Optional scripts for Google Cloud; the app is meant to run with Docker Compose |
 
 Each service connects with its own database role and owns one schema. Neither can read
 the other's tables, so all data passes over the JSON API. Design rationale:
-[ARCHITECTURE.md](./ARCHITECTURE.md). Choices and lessons: [DECISION_LOG.md](./DECISION_LOG.md).
+[ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ## Run it
 
@@ -48,11 +47,12 @@ open http://127.0.0.1:8000              # upload, chat, chart, search, service c
 curl http://127.0.0.1:8000/readyz       # api → database, api → rag → database
 ```
 
-The repository holds an export of the site from 20 December 2026, so nothing has to be collected
-first: choose `data/abb-2026-12-20.json.gz` in the page.
+The app answers from an export of the bank's site, which is not part of this repository. If you were
+given one (`abb-2026-12-20.json.gz`), use that. Otherwise collect your own with the
+[scraper](#scrape-abb-bankaz), which takes 25 minutes or more.
 
-In the page, **Upload dataset** takes this file, or a newer scraper export (see below). The browser keeps a
-compressed copy in local storage and the server indexes it. A full index of the
+In the page, **Upload dataset** takes the export, as `.json` or `.json.gz`. The browser keeps a
+compressed copy in local storage and the server indexes it. A full index of a
 19 MiB export takes about 5 minutes and costs about $0.09 in embeddings. Uploading it again
 reuses the earlier vectors, so only new or changed passages are embedded.
 
@@ -189,8 +189,6 @@ How it works, in brief:
 - **Documents:** linked PDFs are extracted with pdfplumber, which keeps tables as rows and columns. Scanned PDFs, which have no text layer, are reported and skipped.
 - **Requests:** the site rejects non-browser clients with 403, so requests carry browser-like headers. Concurrency and delays stay low, `robots.txt` is honoured, and procurement tender notices are skipped as out of scope.
 
-Rationale: [DECISION_LOG.md](./DECISION_LOG.md).
-
 ## Develop
 
 Requires [uv](https://docs.astral.sh/uv/) and Node 22.
@@ -231,7 +229,4 @@ wrong, and the rest were incomplete, gave two values or did not find the answer
 The 60 questions were written by a model from passages picked by chance. Before them, 9 questions
 written by hand and kept back until the end gave only 21 right answers of 45. Two of those labels
 asked for more than the question did, and for three questions search ranked the right passage below
-the eight that the model sees. That is why the larger set exists; the
-[decision log](./DECISION_LOG.md) has the whole story.
-
-[DEMO.md](./DEMO.md) is a script for showing the app.
+the eight that the model sees. That is why the larger set exists.

@@ -1,6 +1,6 @@
 # ABB AI Engineer case study — architecture decisions
 
-This record describes the system as built; it began as the design and was updated as measurements changed it. The one-week assignment ends with a code submission to HR, a live demo, and a code walkthrough. The source of the requirements is [ABB’s case study](./ABB_DS_SW_CASE_STUDY.docx).
+This record describes the system as built; it began as the design and was updated as measurements changed it. The one-week assignment ends with a code submission to HR, a live demo, and a code walkthrough. The source of the requirements is ABB’s case study.
 
 ## Assignment scope
 
@@ -74,7 +74,7 @@ Linked PDFs (tariffs, requisites, research) become pages of their own, with tabl
 
 ## Retrieval and generation
 
-1. **Resolve conversation context.** The API sends the last three turns that got a reply, never a declined one. The answer model decides what it needs: it answers from the passages when they suffice, searches again with its own query, lists or compares cards, or asks which product the user means when two fit. It may use at most two tools per question. The "which one?" sentence is fixed text, its options must be products named in the conversation, the question, the sources or the card list, and it is never asked twice in a row. There is no rewrite step before every search; measured, it added 1.2–1.6 s to every question (see the decision log). Use history to resolve the subject and the uploaded corpus to establish product facts.
+1. **Resolve conversation context.** The API sends the last three turns that got a reply, never a declined one. The answer model decides what it needs: it answers from the passages when they suffice, searches again with its own query, lists or compares cards, or asks which product the user means when two fit. It may use at most two tools per question. The "which one?" sentence is fixed text, its options must be products named in the conversation, the question, the sources or the card list, and it is never asked twice in a row. There is no rewrite step before every search; measured, it added 1.2–1.6 s to every question. Use history to resolve the subject and the uploaded corpus to establish product facts.
 2. **Select the retrieval plan.** A first question triggers one search. A follow-up triggers two, merged: the question alone (eight passages), and the question joined to the earlier ones (four more). A comparison of two to five cards gathers evidence for each card separately: its summary and tariff tables in the question's language and in Azerbaijani (English, for an Azerbaijani question), and its page's closest passages to the requested attributes. A list of cards takes the summary table of every card page, and the tariffs when asked for. The card selectors and conversational comparisons use the same plan.
 3. **Run hybrid search.** OpenAI `text-embedding-3-small` at 1,536 dimensions with exact cosine search in pgvector, and PostgreSQL full-text search (`simple` configuration, GIN index). The keyword index weights what a passage is about (page title, headings, a table's row labels, an FAQ entry's question) above its text. Both sides are compared without Azerbaijani's own letters, so "voen" finds "VÖEN". Query words lose common Azerbaijani, Russian and English endings and match as prefixes; each is weighted by its rarity, and adjacent words also count as a phrase. Both branches filter by snapshot and rank within each language: Azerbaijani, English and Russian.
 4. **Fuse.** 40 candidates per branch and language are merged by reciprocal rank fusion, the question's language weighted 1.0 and the others 0.5. Copies of one text are reduced to the copy in the question's language. The Azerbaijani version of the top two English or Russian hits joins them, because the Azerbaijani pages are the most complete. The three best keyword matches in the question's language always have a place among them, because a two-word lookup says too little for dense search. The top eight go to generation. Preserve evidence for both cards in a comparison.
@@ -125,6 +125,6 @@ The app is delivered as Docker images that one `docker compose up` starts. It is
 | Azerbaijani lexical analysis | Inspect missed matches for inflections, aliases, and spelling variants before changing analyzers. |
 | Vector index type | Measure deployed retrieval latency at the actual corpus size. |
 
-**Settled on Day 5:** hybrid search over dense (64 to 66 of 66 answers correct against 48 to 50), no re-ranker, and `gpt-6-luna` as the answer model, as models at 7 to 20 times its price got no more right. See the [decision log](./DECISION_LOG.md).
+**Settled on Day 5:** hybrid search over dense (64 to 66 of 66 answers correct against 48 to 50), no re-ranker, and `gpt-6-luna` as the answer model, as models at 7 to 20 times its price got no more right.
 
 Update this record when measurements change a decision. Keep the experiment run or trace that motivated the change.

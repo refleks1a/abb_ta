@@ -39,7 +39,7 @@ _LANGUAGE_PREFIX = re.compile(r"^(https?://[^/]+)/(?:en|ru)(?=/|$)")
 
 @dataclass(frozen=True)
 class HybridConfig:
-    """Tuned on the dev evaluation cases (see the decision log): every dev case is found
+    """Tuned on the dev evaluation cases (eval/README.md): every dev case is found
     with 30 to 60 candidates and weights 0.25 to 0.5; the defaults sit inside that range."""
 
     per_language: int = 40

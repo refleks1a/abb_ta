@@ -22,11 +22,11 @@ The seed cases (`seed.jsonl`) come from pages inspected on 2026-12-20; `day4.jso
 
 ## Frozen export
 
-Cases are checked against the third full crawl, in the repository as
-`data/abb-2026-12-20.json.gz`. Unpacked, its SHA-256 is
+Cases are checked against the third full crawl, `abb-2026-12-20.json.gz`. It is not part of the
+repository. Unpacked, its SHA-256 is
 `7bd85c339f86cb7a109b8496232bd373b42f212e9a6e2d1a2f6887d3c1f98ff1`. Every evidence quote
 was confirmed present in it on 2026-12-20. Verify a copy with
-`gunzip -c data/abb-2026-12-20.json.gz | shasum -a 256`.
+`gunzip -c abb-2026-12-20.json.gz | shasum -a 256`.
 
 `scripts/check_retrieval.py` asks each question through the running API and reports the rank
 of its evidence among every passage the answer model would see. A follow-up is asked alone
@@ -39,7 +39,7 @@ uv run python scripts/check_retrieval.py --mode dense    # the dense baseline
 ```
 
 On 2026-12-22, hybrid search found the evidence for 22 of 22 dev cases and dense search for
-13 (see the [decision log](../DECISION_LOG.md)). After a refresh the scripts still use the
+13. After a refresh the scripts still use the
 snapshot of this export, found by its checksum. Tune on `dev` only. The `holdout` split
 was run once tuning was done; as its failures were then read, it is no longer unseen.
 
@@ -55,8 +55,8 @@ uv run --env-file .env python scripts/compare.py models --runs 2     # answer mo
 
 Each takes under a minute and writes `results/<date>-<experiment>.json`: the commit, the
 snapshot's checksum, the models, the prompt version and search settings, a summary, and every
-answer with its grade and the judge's reason. What came out is in the
-[decision log](../DECISION_LOG.md).
+answer with its grade and the judge's reason. What came out is
+summarised in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 With `LANGFUSE_*` keys in `.env`, a run also appears in [Langfuse](https://langfuse.com): the
 cases as the dataset `abb-dev-cases`, an experiment per option and repeat, and for every answer
@@ -78,7 +78,7 @@ uv run --env-file .env python scripts/compare.py final --runs 5      # the 9 res
 On 2026-12-22: 83% of 180 answers had every expected fact, 7% were wrong, and the rest were
 incomplete, gave two values, or did not find it. The 9 reserved cases, run just before, gave 21
 right answers of 45 ([record](./results/2026-12-22-final.json)); the
-[decision log](../DECISION_LOG.md) explains the difference.
+[main README](../README.md#results-and-known-limits) explains the difference.
 
 ## Conversations
 

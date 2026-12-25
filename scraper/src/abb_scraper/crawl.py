@@ -5,7 +5,7 @@ failed (with the HTTP status or error). Coverage claims come from this report.
 
 The site answers plain HTTP clients with 403 but serves browsers normally, so requests carry
 browser-like headers; concurrency and per-request delay are kept low and `robots.txt`
-rules are honoured (DECISION_LOG.md, 2026-12-20).
+rules are honoured.
 
 Order: runtime sources first (so pages can render the widgets they fill), then the pages,
 then the documents those pages link, then service points from the runtime data.
