@@ -72,7 +72,11 @@ export function Chat({
         {
           // The question as stored: card numbers and IBANs are already removed.
           message: (message) =>
-            update(key, () => ({ question: message.question, redactions: message.redactions ?? [] })),
+            update(key, () => ({
+              question: message.question,
+              redactions: message.redactions ?? [],
+              stored: true,
+            })),
           // Text streamed before the model turned to a tool is not part of the reply.
           status: ({ stage, query }) =>
             update(key, () => (stage === 'writing' ? { stage } : { stage, query, answer: '' })),
@@ -135,7 +139,8 @@ export function Chat({
         datasetId={datasetId}
         disabled={busy}
         onCompare={(first, second) =>
-          void ask(`Compare ${first.name} and ${second.name}`, {
+          // Names alone show no language, so the table comes in that of the conversation.
+          void ask(comparisonOf(first.name, second.name, turns.length > 0), {
             compare: [first.card_id, second.card_id],
           })
         }
@@ -195,6 +200,10 @@ export function Chat({
       <SourcePanel passage={open} onClose={() => setOpen(null)} />
     </div>
   )
+}
+
+function comparisonOf(first: string, second: string, inConversation: boolean): string {
+  return inConversation ? `${first} – ${second}` : `Compare ${first} and ${second}`
 }
 
 function errorText(error: unknown): string {

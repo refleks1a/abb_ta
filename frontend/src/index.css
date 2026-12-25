@@ -8,6 +8,13 @@
   --warn: #bf8700;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ok: #3fb950;
+    --error: #ff7b72;
+  }
+}
+
 body {
   margin: 0;
 }

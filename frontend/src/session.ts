@@ -40,7 +40,8 @@ export async function restore(config: FirebaseConfig): Promise<void> {
   if (!localStorage.getItem(SIGNED_IN)) return
   const module = await loadFirebase(config)
   if (!module.isSignedIn()) localStorage.removeItem(SIGNED_IN)
-  else if (localStorage.getItem(HANDOVER)) await handOver()
+  // The flag stays when it fails, so the next visit tries again; this one goes on without it.
+  else if (localStorage.getItem(HANDOVER)) await handOver().catch(() => undefined)
 }
 
 /** After signing in: move the guest's conversations to the account, then retire the ID. */

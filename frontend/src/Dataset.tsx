@@ -9,7 +9,9 @@ import {
 } from './api/client'
 import { Refresh } from './Refresh'
 import {
+  gunzip,
   gzip,
+  isGzip,
   loadDataset,
   removeDataset,
   type Recovered,
@@ -23,7 +25,7 @@ import {
 type Phase =
   | { state: 'loading' }
   | { state: 'empty' }
-  | { state: 'working'; step: string }
+  | { state: 'working'; step: string; dataset?: Recovered }
   | { state: 'stored'; dataset: Recovered }
   | { state: 'error'; message: string; dataset?: Recovered }
 
@@ -32,14 +34,28 @@ type ExportShape = {
   source?: unknown
   generated_at?: unknown
   pages?: { language?: string; extraction?: string }[]
-  service_points?: unknown[]
+  service_points?: { id?: string }[]
 }
 
 const POLL_MS = 1500
 
+/** Each place is in the export once per language; it is counted once. */
+function countPlaces(points: ExportShape['service_points']): number {
+  return Array.isArray(points) ? new Set(points.map((point) => point.id)).size : 0
+}
+
+async function unzipped(bytes: Uint8Array, name: string): Promise<Uint8Array> {
+  try {
+    return await gunzip(bytes)
+  } catch {
+    throw new Error(`${name} is damaged: it cannot be unpacked.`)
+  }
+}
+
 /** Read, check, compress, and keep an export; returns what is stored. */
 async function prepare(file: File): Promise<{ meta: StoredDataset; gzipBytes: Uint8Array }> {
-  const bytes = new Uint8Array(await file.arrayBuffer())
+  const picked = new Uint8Array(await file.arrayBuffer())
+  const bytes = isGzip(picked) ? await unzipped(picked, file.name) : picked
   let parsed: ExportShape
   try {
     parsed = JSON.parse(new TextDecoder().decode(bytes)) as ExportShape
@@ -58,14 +74,14 @@ async function prepare(file: File): Promise<{ meta: StoredDataset; gzipBytes: Ui
   }
   const gzipBytes = await gzip(bytes)
   const meta: StoredDataset = {
-    fileName: file.name,
+    fileName: file.name.replace(/\.gz$/i, ''),
     fileBytes: bytes.length,
     gzipBytes: gzipBytes.length,
     storedChars: 0,
     checksum: await sha256(bytes),
     pageCount: parsed.pages.length,
     documentCount,
-    servicePointCount: Array.isArray(parsed.service_points) ? parsed.service_points.length : 0,
+    servicePointCount: countPlaces(parsed.service_points),
     languages,
     generatedAt: String(parsed.generated_at ?? ''),
     storedAt: new Date().toISOString(),
@@ -138,8 +154,8 @@ export function Dataset({
 
   const [phase, setPhase] = useState<Phase>({ state: 'loading' })
   const input = useRef<HTMLInputElement>(null)
-  // A dataset stays in use when a later upload was refused.
-  const stored = phase.state === 'stored' || phase.state === 'error' ? phase.dataset : undefined
+  // A dataset stays in use, and its chat open, while another file is tried and if it is refused.
+  const stored = 'dataset' in phase ? phase.dataset : undefined
   const { snapshot, missing } = useSnapshot(stored?.meta.datasetId)
 
   useEffect(() => {
@@ -156,7 +172,7 @@ export function Dataset({
 
   /** `previous` is the dataset this one replaces in the browser, if any. */
   const index = useCallback(async (dataset: Recovered, previous?: Recovered) => {
-    setPhase({ state: 'working', step: 'Sending to the server for indexing…' })
+    setPhase({ state: 'working', step: 'Sending to the server for indexing…', dataset: previous })
     try {
       const created = await uploadSnapshot(dataset.gzip)
       const meta = { ...dataset.meta, datasetId: created.dataset_id }
@@ -173,9 +189,9 @@ export function Dataset({
   const choose = useCallback(
     async (file: File, previous?: Recovered) => {
       try {
-        setPhase({ state: 'working', step: `Reading and compressing ${file.name}…` })
+        setPhase({ state: 'working', step: `Reading and compressing ${file.name}…`, dataset: previous })
         const { meta, gzipBytes } = await prepare(file)
-        setPhase({ state: 'working', step: 'Saving to browser storage…' })
+        setPhase({ state: 'working', step: 'Saving to browser storage…', dataset: previous })
         const saved = saveDataset(meta, gzipBytes)
         await index({ meta: saved, gzip: gzipBytes, verified: true }, previous)
       } catch (error) {
@@ -188,7 +204,7 @@ export function Dataset({
 
   const takeCurrent = async () => {
     if (!current) return
-    setPhase({ state: 'working', step: 'Fetching the current data…' })
+    setPhase({ state: 'working', step: 'Fetching the current data…', dataset: stored })
     try {
       await choose(await fetchExport(current.dataset_id), stored)
     } catch (error) {
@@ -208,7 +224,7 @@ export function Dataset({
       <input
         ref={input}
         type="file"
-        accept="application/json,.json"
+        accept="application/json,.json,application/gzip,.gz"
         hidden
         onChange={(event) => {
           const file = event.target.files?.[0]
@@ -226,7 +242,8 @@ export function Dataset({
       <>
         {phase.state === 'error' && <p className="error">{phase.message}</p>}
         <p className="muted">
-          Upload the JSON export written by <code>abb-scrape</code>. It is kept in this browser and
+          Upload the JSON export written by <code>abb-scrape</code>, as <code>.json</code> or{' '}
+          <code>.json.gz</code>. It is kept in this browser and
           indexed on the server.
         </p>
         <div className="actions">

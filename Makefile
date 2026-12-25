@@ -3,7 +3,7 @@
 RAG_TEST_DATABASE_URL ?= postgresql+asyncpg://rag_svc:rag_local@127.0.0.1:5433/abb_test
 APP_TEST_DATABASE_URL ?= postgresql+asyncpg://app_svc:app_local@127.0.0.1:5433/abb_test
 
-up:            ## Build and start db, rag, api; wait until all are healthy
+up:            ## Build and start db, rag, api and refresh; wait until all are healthy
 	docker compose up -d --build --wait
 
 down:          ## Stop the stack, keep the database volume
@@ -31,4 +31,4 @@ types:         ## Regenerate OpenAPI schema and frontend types after an API cont
 	cd frontend && npm run gen:api
 
 frontend-check:
-	cd frontend && npm run lint && npm run typecheck && npm run build
+	cd frontend && npm run lint && npm run typecheck && npm test && npm run build

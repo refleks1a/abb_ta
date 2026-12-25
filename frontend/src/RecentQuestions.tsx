@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from 'react'
 import {
   fetchPassage,
-  fetchRecentQuestions,
+  fetchNewestQuestions,
   type Outcome,
   type RecentQuestion,
   type SavedPassage,
@@ -9,6 +9,7 @@ import {
 import { ComparisonTable } from './ComparisonTable'
 import { OUTCOMES } from './outcomes'
 import { SourcePanel } from './SourcePanel'
+import { numbered } from './turns'
 
 const PAGE = 10
 const FILTERS: (Outcome | 'all')[] = [
@@ -56,7 +57,7 @@ export function RecentQuestions({ refresh }: { refresh: number }) {
   // Reload as many rows as are on screen, so a refresh does not fold pages already opened.
   useEffect(() => {
     let cancelled = false
-    fetchRecentQuestions(filter === 'all' ? [] : [filter], undefined, Math.min(shown, 100))
+    fetchNewestQuestions(filter === 'all' ? [] : [filter], shown)
       .then((page) => {
         if (cancelled) return
         setRows(page.questions)
@@ -176,6 +177,12 @@ function firstLine(row: RecentQuestion): string {
   return text.split('\n')[0] ?? '–'
 }
 
+/** The cited passages under the numbers that the answer, or the table above, gives them. */
+function sourcesOf(row: RecentQuestion, passages: SavedPassage[]) {
+  if (!row.comparison) return numbered(row, passages)
+  return passages.map((passage, index) => ({ ...passage, number: index + 1 }))
+}
+
 /** The full question and answer, with the cited passages as buttons. */
 function Detail({ row, onOpen }: { row: RecentQuestion; onOpen: (passage: SavedPassage) => void }) {
   const [passages, setPassages] = useState<SavedPassage[] | null>(null)
@@ -184,9 +191,12 @@ function Detail({ row, onOpen }: { row: RecentQuestion; onOpen: (passage: SavedP
   useEffect(() => {
     let cancelled = false
     if (row.cited_passage_ids.length === 0) return
-    Promise.all(row.cited_passage_ids.map(fetchPassage))
-      .then((found) => !cancelled && setPassages(found))
-      .catch((reason: unknown) => !cancelled && setError(String(reason)))
+    // A passage that cannot be read is left out; the others are still worth showing.
+    void Promise.allSettled(row.cited_passage_ids.map(fetchPassage)).then((found) => {
+      if (cancelled) return
+      setPassages(found.flatMap((one) => (one.status === 'fulfilled' ? [one.value] : [])))
+      if (found.some((one) => one.status === 'rejected')) setError('Some sources could not be read.')
+    })
     return () => {
       cancelled = true
     }
@@ -213,10 +223,12 @@ function Detail({ row, onOpen }: { row: RecentQuestion; onOpen: (passage: SavedP
       {error && <p className="note error">{error}</p>}
       {passages && (
         <ul className="sources">
-          {passages.map((passage, index) => (
+          {sourcesOf(row, passages).map((passage) => (
             <li key={passage.passage_id}>
               <button type="button" className="link" onClick={() => onOpen(passage)}>
-                Source {index + 1}: {[passage.page_title, ...passage.heading_path].join(' › ')}
+                {/* Above 1000, its number in the answer is not known. */}
+                {passage.number > 1000 ? 'Source: ' : `[${passage.number}] `}
+                {[passage.page_title, ...passage.heading_path].join(' › ')}
               </button>
             </li>
           ))}

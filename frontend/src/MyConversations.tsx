@@ -42,7 +42,11 @@ export function MyConversations({
   useEffect(() => {
     let cancelled = false
     fetchMyConversations()
-      .then((list) => !cancelled && setItems(list.conversations))
+      .then((list) => {
+        if (cancelled) return
+        setItems(list.conversations)
+        setError(null)
+      })
       .catch((reason: unknown) => !cancelled && setError(String(reason)))
     return () => {
       cancelled = true
@@ -65,13 +69,14 @@ export function MyConversations({
     }
   }
 
-  if (error) return <p className="error">{error}</p>
+  if (!items && error) return <p className="error">{error}</p>
   if (!items) return <p className="muted">Loading your conversations…</p>
   if (items.length === 0) {
     return <p className="muted">Your conversations appear here once you ask something.</p>
   }
   return (
     <>
+      {error && <p className="error">{error}</p>}
       {!signedIn && (
         <p className="muted small">
           Kept for this browser only. Sign in to read them on another device.

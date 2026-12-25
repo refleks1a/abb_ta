@@ -207,9 +207,27 @@ export const fetchInteractions = (bucket: 'hour' | 'day', timeZone: string, days
   )
 
 /** Stored questions, newest first; `before` is the previous page's `next_before`. */
-export function fetchRecentQuestions(outcomes: Outcome[], before?: string, limit = 10) {
+function fetchRecentQuestions(outcomes: Outcome[], limit: number, before: string | null) {
   const params = new URLSearchParams({ limit: String(limit) })
   if (before) params.set('before', before)
   for (const outcome of outcomes) params.append('outcome', outcome)
   return request<RecentQuestions>(`/api/messages?${params}`)
+}
+
+const LARGEST_PAGE = 100
+
+/** The newest `count` stored questions, in as many pages as that takes. */
+export async function fetchNewestQuestions(
+  outcomes: Outcome[],
+  count: number,
+): Promise<RecentQuestions> {
+  const questions: RecentQuestion[] = []
+  let before: string | null = null
+  do {
+    const limit = Math.min(count - questions.length, LARGEST_PAGE)
+    const page = await fetchRecentQuestions(outcomes, limit, before)
+    questions.push(...page.questions)
+    before = page.next_before ?? null
+  } while (before && questions.length < count)
+  return { questions, next_before: before }
 }

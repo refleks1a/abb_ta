@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
+    "test": "vitest run",
     "lint": "oxlint --deny-warnings",
     "preview": "vite preview",
     "gen:api": "npx -y openapi-typescript@7.13.0 ../services/api/openapi.json -o src/api/schema.d.ts"
@@ -24,6 +25,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "oxlint": "^1.97.0",
     "typescript": "~7.0.2",
-    "vite": "^8.4.3"
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
   }
 }

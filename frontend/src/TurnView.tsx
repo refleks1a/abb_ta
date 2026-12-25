@@ -40,7 +40,8 @@ export function TurnView({
           sending your question. Never share card details or account numbers here.
         </p>
       )}
-      <div className="answer" aria-live="polite">
+      {/* Busy while it is written, so that a screen reader waits for the whole reply. */}
+      <div className="answer" aria-live="polite" aria-busy={working !== null}>
         {turn.answer ? <AnswerText text={turn.answer} sources={byNumber} onOpen={onOpen} /> : null}
         {turn.rows.length > 0 && comparison && (
           <ComparisonTable
@@ -71,7 +72,7 @@ export function TurnView({
       {turn.stage === 'done' && turn.asksLocation && (
         <ShareLocation disabled={!onLocation} onLocation={(location) => onLocation?.(location)} />
       )}
-      {turn.stage === 'stopped' && <p className="note">Stopped. The partial answer is saved as interrupted.</p>}
+      {turn.stage === 'stopped' && <p className="note">Stopped.{turn.stored && ' The partial answer is saved as interrupted.'}</p>}
       {turn.stage === 'failed' && <p className="note error">{turn.error ?? 'The answer failed.'}</p>}
       {turn.stage === 'done' && turn.guardrail === 'no_source' && (
         <p className="note">The reply cited no saved page, so a fixed sentence replaced it.</p>

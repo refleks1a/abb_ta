@@ -2,6 +2,7 @@ import {
   type ComparedCard,
   type ComparisonRow,
   type Guardrail,
+  type Outcome,
   type PlacesEvent,
   type RecentQuestion,
   type Redaction,
@@ -38,6 +39,8 @@ export type Turn = {
   options: string[]
   cited: string[]
   answerFound: boolean | null
+  /** Whether the server has the question, and so will record how it ends. */
+  stored: boolean
   /** What the API removed from the question before storing or sending it. */
   redactions: Redaction[]
   /** The guardrail that replaced the reply, if one did. */
@@ -61,9 +64,16 @@ export const newTurn = (key: number, question: string, stage: Stage): Turn => ({
   options: [],
   cited: [],
   answerFound: null,
+  stored: false,
   redactions: [],
   guardrail: null,
 })
+
+/** The guardrail that each of these outcomes comes from. */
+const GUARDRAILS: Partial<Record<Outcome, Guardrail>> = {
+  declined: 'moderation',
+  not_found: 'no_source',
+}
 
 /** A stored question as a turn of the chat, with the passages it cites. */
 export function storedTurn(key: number, message: RecentQuestion, passages: SavedPassage[]): Turn {
@@ -78,7 +88,9 @@ export function storedTurn(key: number, message: RecentQuestion, passages: Saved
     cited: message.cited_passage_ids,
     sources: numbered(message, passages),
     answerFound: message.outcome === 'answered',
+    stored: true,
     redactions: message.redactions,
+    guardrail: GUARDRAILS[message.outcome] ?? null,
     error: message.error ?? undefined,
   }
 }
@@ -87,7 +99,7 @@ export function storedTurn(key: number, message: RecentQuestion, passages: Saved
  * The stored citations are in order of first use, as the numbers in the answer are. When
  * their counts differ, a number has no known passage, and guessing could link a wrong one.
  */
-function numbered(message: RecentQuestion, passages: SavedPassage[]): Source[] {
+export function numbered(message: RecentQuestion, passages: SavedPassage[]): Source[] {
   const used = [
     ...new Set(
       message.answer

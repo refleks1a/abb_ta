@@ -21,7 +21,8 @@ const Insights = lazy(() => import('./Insights').then((module) => ({ default: mo
 
 type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
 
-function useLoad<T>(load: () => Promise<T>): Load<T> {
+/** Loads at once, and again whenever `version` changes, keeping what it shows meanwhile. */
+function useLoad<T>(load: () => Promise<T>, version: unknown): Load<T> {
   const [result, setResult] = useState<Load<T>>({ state: 'loading' })
   useEffect(() => {
     let cancelled = false
@@ -33,7 +34,7 @@ function useLoad<T>(load: () => Promise<T>): Load<T> {
     return () => {
       cancelled = true
     }
-  }, [load])
+  }, [load, version])
   return result
 }
 
@@ -183,8 +184,9 @@ function Page({ start: { config, me } }: { start: Start }) {
 
 /** Every question by everyone, and the state of the service. */
 function OperatorSections({ datasetId, answers }: { datasetId: string | null; answers: number }) {
-  const readiness = useLoad(fetchReadiness)
-  const snapshots = useLoad(fetchSnapshots)
+  // A dataset that became ready is a new snapshot in the list.
+  const readiness = useLoad(fetchReadiness, datasetId)
+  const snapshots = useLoad(fetchSnapshots, datasetId)
   return (
     <>
       <section>
