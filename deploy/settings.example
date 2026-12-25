@@ -10,7 +10,7 @@ NEON_OWNER_URL=
 
 # The OpenAI key, the Firebase settings and APP_OPERATOR_IDS are read from the main .env.
 
-# Usage limits. A question costs about $0.0003, so 1,000 a day are at most $0.35.
+# Usage limits. A question costs about $0.0004, so 1,000 a day are about $0.40.
 QUESTIONS_PER_HOUR_ADDRESS=60
 QUESTIONS_PER_DAY_PERSON=100
 QUESTIONS_PER_DAY_TOTAL=1000

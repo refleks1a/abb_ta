@@ -1,12 +1,12 @@
 # ABB AI Engineer case study — architecture decisions
 
-This record captures the design before implementation. The one-week assignment ends with a code submission to HR, a live demo, and a code walkthrough. The source of the requirements is [ABB’s case study](./ABB_DS_SW_CASE_STUDY.docx).
+This record describes the system as built; it began as the design and was updated as measurements changed it. The one-week assignment ends with a code submission to HR, a live demo, and a code walkthrough. The source of the requirements is [ABB’s case study](./ABB_DS_SW_CASE_STUDY.docx).
 
 ## Assignment scope
 
 Scrape textual content from ABB’s official website. Let users upload the extracted dataset and save it in browser `localStorage`. Once processing succeeds, provide a chat grounded in that dataset using an OpenAI model. Use JSON between microservices, persist questions, answers, and timestamps, visualize interactions with a charting library, and package the application with Docker. ABB evaluates functionality, code quality, resource use and response time, UI design, and documentation.
 
-Our additions are verifiable source passages, two-card comparisons, a one-click refresh, streamed answers, a hosted demo, and a reproducible retrieval evaluation.
+Our additions are verifiable source passages, two-card comparisons, a one-click refresh, streamed answers, and a reproducible retrieval evaluation.
 
 **Audience.** The brief names no audience. Its flow (upload the extracted data, then chat, then chart the stored interactions) describes one person who loads the bank's data, asks questions and reviews usage. The page therefore serves that operator: the chart and the "Recent questions" table show every stored interaction. With accounts switched on, guests and signed-in customers see their own conversations, and only operators see everyone's questions and the analytics.
 
@@ -27,7 +27,7 @@ The application API calls the RAG service over HTTP with JSON requests. Streamin
 ## Upload, refresh, and snapshot identity
 
 - **Upload dataset** saves the extracted file in browser local storage and submits it for indexing. The file is gzipped and packed 15 bits per character: the 19.1 MiB export takes 2.35 M of Chrome's 5.2 M characters. On reload the page restores the file and verifies its checksum. The same gzip bytes are uploaded with `Content-Encoding: gzip`. A quota failure stops the upload with a message.
-- **Refresh from ABB** starts a background scrape and feeds its output into the same indexing pipeline. A worker in its own container asks the RAG service for work and hands back the export. One job runs at a time: a repeat click returns the active one. The page shows its progress, and a job whose worker is silent for two minutes has failed. An export with less than 80% of the current pages, or of the branches and ATMs, is refused. Reuse embeddings when their input and embedding configuration are identical.
+- **Refresh from ABB** starts a background scrape and feeds its output into the same indexing pipeline. A worker in its own container asks the RAG service for work and hands back the export. One job runs at a time: a repeat click returns the active one. The page shows its progress, and a job whose worker is silent for two minutes has failed. An export with less than 80% of the current pages, or of the branches, ATMs or payment terminals, is refused. Reuse embeddings when their input and embedding configuration are identical.
 - **Publish on success.** Build a new snapshot before making it the default for new chats. A failed refresh leaves the last ready snapshot available.
 - **Pin each conversation to a snapshot.** The API resolves the dataset ID from the conversation and passes it to every retrieval branch. Show the collection date in the UI. A Friday refresh can change the answer in a new chat while a Monday chat still cites Monday’s saved passage.
 
@@ -58,7 +58,7 @@ The scraper fetches these sources in each language and renders them where the pa
 Linked PDFs (tariffs, requisites, research) become pages of their own, with tables kept as rows and columns. The report pages (reports, documents, investor relations, procurement reports) also keep periodic series: about 550 disclosures since 2016, plus every past version of the standard terms. From these, only the latest edition of each report type is extracted, along with every undated document such as tariffs, forms and policies. That covers the current quarter's statements and risk reports, the latest IFRS statements, the sustainability report and the current standard terms. Older editions are recorded and reported as skipped.
 
 - Split prose at heading and paragraph boundaries: up to 1,500 characters (about 500 tokens), with 150 characters of overlap when splitting a long section. A section under 450 characters absorbs its subsections.
-- Keep an FAQ question with its answer. Split long tariff tables and terms by row groups, repeating the caption, column headers and footnotes. A context line over 300 characters is kept whole once and repeated only in short form.
+- Keep an FAQ question with its answer. Split long tariff tables and terms by row groups, repeating the caption and column headers. A context line over 300 characters is kept whole once and repeated only in short form.
 - Make one passage per service point, so a branch or ATM can also be found by name or address. The service-network pages load their lists at runtime and have no export entry, so they get localized titles ("Bankomatlar", "Branches").
 - Drop a passage with no letters at all, such as a chart label or page number from a PDF.
 - Embed the page title, heading path and passage text. Keep the source passage separately so **View source** can show the saved wording, page title, collection date, and live URL.
@@ -68,7 +68,7 @@ Linked PDFs (tariffs, requisites, research) become pages of their own, with tabl
 |---|---|
 | Snapshot and ingestion run | Dataset ID, checksum, status, parser and chunker versions, embedding model and dimensions |
 | Page | Page and dataset IDs, canonical URL, title, language, collection time, content hash, structured source blocks |
-| Passage | Passage and source IDs, block position, heading path, product ID when known, passage type, display text, embedding input, vector, lexical terms |
+| Passage | Passage and source IDs, block position, heading path, product ID (reserved, not filled: cards are found by their page address), passage type, display text, embedding input, vector, lexical terms |
 | Service point | Point and dataset IDs, kind (branch, department, ATM, payment terminal, office abroad), language, name, address, coordinates, hours, phones, metro stations, features, source URL |
 | Conversation and message | Conversation and dataset IDs, original question, resolved query (the last search made), answer, reply type (answer, clarification, comparison, places or location request) with its options or table, cited passage IDs, timestamps, interaction type, completion status, timings and tool steps |
 
@@ -106,14 +106,14 @@ Store interaction history in PostgreSQL. Chart questions over time and the frequ
 
 | Tool | Purpose |
 |---|---|
-| Python logging and Google Cloud Logging | Emit structured JSON events to stdout with severity, service, stage, job or trace ID, duration, and error type. Keep raw user conversations out of operational logs. |
+| Python logging | Emit structured JSON events to stdout with severity, service, stage, job or trace ID, duration, and error type. Keep raw user conversations out of operational logs. |
 | OpenTelemetry | Propagate trace context across both services. Trace moderation, embedding, dense and keyword search, each model call and tool, and ingestion. Spans hold names, counts, times and passage IDs, never text or positions. Sent to any OTLP receiver when one is configured. |
-| Prometheus | Track request and error counts, stage latency, time to first answer text, total latency, indexing failures, and interrupted streams. Use low-cardinality labels. On Cloud Run, use managed Prometheus collection. |
+| Prometheus | Track request and error counts, stage latency, time to first answer text, total latency, indexing failures, and interrupted streams. Use low-cardinality labels. Served on a port of its own that is not published. |
 | Langfuse, Git, and a Python evaluation runner | Version labeled cases in Git, run reproducible experiments, and inspect per-case traces and scores in Langfuse. Use curated cases for full-content traces. |
 
-Start with about 30 hand-labeled cases against a frozen ABB snapshot. Include Azerbaijani and English questions, inflection variants, similar product names, ambiguous follow-ups, missing information, and comparisons. Label evidence by source page, section, and quotation so chunking experiments can reuse the labels. Reserve some cases for a final check.
+There are 31 hand-labeled cases, 34 conversations and 120 questions generated from random passages, all against a frozen ABB snapshot. They include Azerbaijani and English questions, inflection variants, similar product names, ambiguous follow-ups, missing information, and comparisons. Evidence is labeled by source page, section, and quotation, so chunking experiments can reuse the labels. 9 hand-labeled and 60 generated cases were kept back for the final check.
 
-Compare **dense only** and **hybrid** with the same corpus, chunks, generation prompt, and questions. Track evidence in the top five, coverage of both products, correct reference resolution or clarification, factual and citation accuracy, appropriate abstention, token use, and latency. Check values, currencies, units, and qualifiers. Report counts alongside percentages. Record the Git commit, snapshot checksum, model and prompt versions, and retrieval configuration for each run.
+**Dense only** and **hybrid** search, and the answer models, were compared with the same corpus, chunks, prompt, and questions. Tracked were evidence in the top five, coverage of both products, correct reference resolution or clarification, factual and citation accuracy, appropriate abstention, token use, and latency. Each run records the Git commit, snapshot checksum, model and prompt versions, and retrieval configuration in `eval/results/`.
 
 ## Deployment and open decisions
 

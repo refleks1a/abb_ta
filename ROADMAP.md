@@ -20,7 +20,7 @@ The first working demo is due on Day 3: a reviewer uploads a real ABB export, as
 
 - [x] **Acceptance check.** Reload the browser and recover the uploaded dataset. Retrieve a labeled passage from the ready snapshot by question. Record actual coverage, export size, passage count, and any unresolved storage limitation.
   - **Passed 2026-12-20 in Chrome.** The dataset was recovered after a reload with its checksum verified and indexed from the stored copy. "TamKart Classic kredit kartında komissiya nə qədərdir?" returns the labeled tariff row at rank 1.
-  - **Coverage:** 3,558 pages, 138 documents and 3,894 service points.
+  - **Coverage:** 3,558 pages, 138 documents and 3,894 service point entries: 1,302 places, each once per language.
   - **Size:** the export is 19.1 MiB; the browser copy is 2.35 M of 5.23 M characters.
   - **Passages:** 19,809 at acceptance; 19,502 after the 2026-12-21 review dropped letterless PDF fragments.
   - **Storage limitation:** the quota was measured in Chrome only.
@@ -114,6 +114,8 @@ Added after the Day 3 review. It comes after Day 4, because reopening a conversa
 - Finish the README with setup, environment variables, scrape and upload commands, deployment details, evaluation commands, results, and known limitations. Verify startup from a clean checkout.
 - Rehearse a short walkthrough: upload a snapshot, ask an Azerbaijani follow-up, compare two cards, inspect a citation, and show the interaction chart. Then sign up and read the guest conversation from the account. Prepare one experiment that explains a design choice and one failure that shows the system’s limits.
 - Check the final revision against the Word brief, run CI, and prepare the code and demo instructions for the HR submission.
+
+- Done 2026-12-24: the revision was checked against the brief line by line, and what the check found was fixed (see the decision log). The rehearsal and the hand-in remain.
 
 - [ ] **Acceptance check.** A reviewer can run the submitted revision using the README, reproduce the documented experiment, and follow the demo without manual database edits.
 

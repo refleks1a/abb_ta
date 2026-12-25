@@ -4,13 +4,13 @@ A web app that answers questions about ABB Bank using text scraped from its offi
 website. The chat answers only from the uploaded data and cites the saved source
 passages. Every question and answer is stored with timestamps and shown in charts.
 
-> **Status:** Day 4b (accounts) built. A real export is uploaded in the browser, kept
-> in local storage and indexed. The chat answers from it with checked citations, using hybrid
-> search across the Azerbaijani, English and Russian pages, behind three guardrails, and
-> every question is charted and listed. Follow-ups are understood, and cards can be compared
-> side by side. Branches and ATMs are found by area or by the user's shared location.
-> Accounts with guest mode are optional. Refreshing from ABB and the retrieval experiments are
-> next; see the [roadmap](./ROADMAP.md).
+> **Status:** complete. An export of the site is uploaded in the browser, kept in local storage
+> and indexed. The chat answers from it with checked citations, using hybrid search across the
+> Azerbaijani, English and Russian pages, behind three guardrails, and every question is charted
+> and listed. Follow-ups are understood, cards can be compared side by side, and branches and ATMs
+> are found by area or by the user's shared location. The data can be refreshed from ABB's site.
+> Accounts with guest mode are optional. How good the answers are, and where they fail:
+> [results and known limits](#results-and-known-limits).
 
 ## How it fits together
 
@@ -28,7 +28,10 @@ browser ──► api (FastAPI, serves the React build) ──HTTP/JSON──►
 | `packages/contracts/` | Pydantic models for every JSON payload that crosses a process boundary |
 | `frontend/` | React + TypeScript (Vite). API types are generated from the OpenAPI schema |
 | `db/init/` | One-time database setup: per-service roles and schemas, pgvector, test DB |
-| `eval/` | Labeled retrieval cases and the frozen export's checksum |
+| `eval/` | Labeled questions and conversations, and the recorded results of every comparison |
+| `scripts/` | The programs that run those evaluations, and small checks |
+| `data/` | An export of the site from 20 December 2026, ready to upload |
+| `deploy/` | Optional scripts for Google Cloud; the app is meant to run with Docker Compose |
 
 Each service connects with its own database role and owns one schema. Neither can read
 the other's tables, so all data passes over the JSON API. Design rationale:
@@ -46,11 +49,7 @@ curl http://127.0.0.1:8000/readyz       # api → database, api → rag → data
 ```
 
 The repository holds an export of the site from 20 December 2026, so nothing has to be collected
-first. Unpack it, then choose `data/abb-2026-12-20.json` in the page:
-
-```bash
-gunzip -k data/abb-2026-12-20.json.gz
-```
+first: choose `data/abb-2026-12-20.json.gz` in the page.
 
 In the page, **Upload dataset** takes this file, or a newer scraper export (see below). The browser keeps a
 compressed copy in local storage and the server indexes it. A full index of the
@@ -80,7 +79,7 @@ A citation opens the passage as it was collected. **Stop** ends an answer, which
 recorded as interrupted. **Interactions** charts every question by outcome, and
 **Recent questions** lists them with their answers, filtered by outcome. Answers use
 `gpt-6-luna` by default; set `RAG_ANSWER_MODEL` in `.env` to change it. Each answer costs
-about $0.0002.
+about $0.0004.
 
 Three guardrails apply to every question:
 
@@ -117,7 +116,7 @@ site. Compose starts them with Postgres
 
 The database is published on `127.0.0.1:5433` so it doesn't clash with a local
 Postgres on 5432. The RAG service has no host port. As on Cloud Run, only the API can
-reach it.
+reach it from outside; the crawler's container calls it from within the network.
 
 ### Accounts (optional)
 
@@ -202,6 +201,7 @@ make check                               # ruff format/lint + mypy --strict
 docker compose up -d --wait db && make test   # unit + integration tests (uses abb_test DB)
 
 cd frontend && npm install && npm run dev     # Vite on :5173, proxies /api to :8000
+make frontend-check                      # lint, types, tests (Vitest) and build
 ```
 
 After you change an API response model, run `make types` to regenerate
@@ -224,7 +224,14 @@ wrong, and the rest were incomplete, gave two values or did not find the answer
 
 - Where the bank's own pages disagree, the answer may give both values or the older one.
 - News and past campaigns are part of the data, and can read like current offers.
-- 18 scanned PDFs without a text layer are left out.
+- 18 scanned PDFs without a text layer are left out, as are 3,679 procurement tender notices, about
+  half of the addresses in the sitemap. The crawl report lists each with its reason.
 - Distances to branches and ATMs are straight lines.
+
+The 60 questions were written by a model from passages picked by chance. Before them, 9 questions
+written by hand and kept back until the end gave only 21 right answers of 45. Two of those labels
+asked for more than the question did, and for three questions search ranked the right passage below
+the eight that the model sees. That is why the larger set exists; the
+[decision log](./DECISION_LOG.md) has the whole story.
 
 [DEMO.md](./DEMO.md) is a script for showing the app.

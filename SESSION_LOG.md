@@ -2,6 +2,16 @@
 
 Read the newest dated entry when resuming work. At the end of a session, add a handoff above the previous one using the template below. Link any lasting design change to the [decision log](./DECISION_LOG.md) and update the [roadmap](./ROADMAP.md) when a milestone passes its acceptance check.
 
+## 2026-12-24 — Day 7: checked against the brief, and what that found was fixed
+
+- **Resume here.** Rehearse with [DEMO.md](./DEMO.md), try a Google sign-in once, look at the CI run on GitHub, and hand the project to HR.
+- **Work completed.** Every requirement of the brief was compared with the code; none is missing. The fixes are in the [decision log](./DECISION_LOG.md) entry "Review before the hand-in". The page has its first automated tests (Vitest), also in CI. README, architecture record and the other documents were brought up to date.
+- **Results.** **Tests:** 392 for the services and the scraper, 15 for the page.
+- **Open items.**
+  - The page's own text is English only, though answers come in three languages.
+  - `answering.py` is long; the location part could move to a module of its own.
+  - A crawl of the live site has not been repeated since the scraper's fixes. On 14 saved pages its output is unchanged.
+
 ## 2026-12-22 — Day 6: no hosting, a fair measurement, a clean install
 
 - **Resume here.** Day 7: rehearse with [DEMO.md](./DEMO.md), check every point of the brief once more, and prepare what goes to HR. A reviewer finds the data in `data/abb-2026-12-20.json.gz`; the README says how to use it.

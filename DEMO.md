@@ -8,8 +8,10 @@ About 12 minutes of demo and 10 of code. Every question below was tried on the c
 2. Under **Dataset** the index says "ready". If the browser holds no data, press **Use the
    current data**.
 3. Sign in, so that the operator's sections (chart, all questions, refresh) show.
-4. Ask one question, so that nothing is asked for the first time in front of the audience.
-5. Keep the Mac awake and online: answers need OpenAI.
+4. Ask three questions: a fee, a comparison, an ATM. After a start the database reads everything from
+   disk, and the very first answer can take over ten seconds.
+5. Keep the Mac awake and online: answers need OpenAI. After it slept, Docker's clock can be minutes
+   behind, and a sign-in is then refused; restarting Docker Desktop corrects it.
 
 ## The demo
 
@@ -19,7 +21,7 @@ About 12 minutes of demo and 10 of code. Every question below was tried on the c
 | 2 | Ask `TamKart Classic kredit kartında komissiya nə qədərdir?`, then open a citation | The answer comes only from the uploaded data. The citation opens the text as it was collected, with its date |
 | 3 | Ask `Bəs illik faizi?` | A follow-up is understood from the conversation |
 | 4 | Ask `Bankin VOEN-i nedir?` | Typed without Azerbaijani letters. Keyword search ignores them on both sides |
-| 5 | Pick two cards under **Compare** | Every cell cites its own card's page. What the bank does not state is shown as not found, never guessed |
+| 5 | Pick two cards under **Compare** | Every cell cites its own card's page. What the bank does not state is shown as not found, never guessed. The table is in the language of the chat |
 | 6 | Ask `Xırdalanda cash-in bankomat haradadır?` | Code finds the branches and distances; the model only recognises the question. A shared position is used once and never stored |
 | 7 | Ask `Who will win the football World Cup?` | No source, no answer |
 | 8 | Show **Interactions** and **Recent questions** | Questions, answers and times are stored and charted by outcome |
@@ -46,7 +48,8 @@ stored conversations and the Langfuse traces instead.
   snapshots, so a citation and its vector cannot drift apart. At 20,000 passages an exact search
   takes a fraction of a second.
 - **How do you know it does not make things up?** An answer without a valid citation is
-  replaced. A table cell must cite its own card and be the right kind of value.
+  replaced. A table cell must cite its own card and be the right kind of value. That proves a source
+  was cited, not that it supports every word: the 7% below are what remains.
 - **How good is it?** On 60 questions that nothing was tuned on, 83% of answers had every
   expected fact and 7% were wrong. The first scores were near 100%, on questions the system had
   been tuned with; a separate set showed they were too good. Most mistakes come from pages of

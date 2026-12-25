@@ -9,7 +9,7 @@ Each line of `cases/*.jsonl` is one case:
 | Field | Meaning |
 |---|---|
 | `id` | Stable, readable identifier |
-| `split` | `dev` for tuning; `holdout` is run only for the final check (Day 6) |
+| `split` | `dev` for tuning; `holdout` was kept back for the final check on Day 6 |
 | `language` | Language of the question: `az`, `en` or `ru` |
 | `question` | Asked exactly as written |
 | `previous` | For a follow-up: the earlier questions of the conversation, oldest first |
@@ -40,8 +40,8 @@ uv run python scripts/check_retrieval.py --mode dense    # the dense baseline
 
 On 2026-12-22, hybrid search found the evidence for 22 of 22 dev cases and dense search for
 13 (see the [decision log](../DECISION_LOG.md)). After a refresh the scripts still use the
-snapshot of this export, found by its checksum. Tune on `dev` only; the `holdout` split is
-for the final check on Day 6.
+snapshot of this export, found by its checksum. Tune on `dev` only. The `holdout` split
+was run once tuning was done; as its failures were then read, it is no longer unseen.
 
 ## Comparisons
 
@@ -76,7 +76,9 @@ uv run --env-file .env python scripts/compare.py final --runs 5      # the 9 res
 ```
 
 On 2026-12-22: 83% of 180 answers had every expected fact, 7% were wrong, and the rest were
-incomplete, gave two values, or did not find it.
+incomplete, gave two values, or did not find it. The 9 reserved cases, run just before, gave 21
+right answers of 45 ([record](./results/2026-12-22-final.json)); the
+[decision log](../DECISION_LOG.md) explains the difference.
 
 ## Conversations
 
@@ -104,4 +106,4 @@ uv run --env-file .env python scripts/check_answers.py --runs 4   # to see how s
 ```
 
 The model does not reply the same way every time, so judge a change by several runs. The
-conversations were tuned on; the `holdout` cases are the unseen test.
+conversations were tuned on; the generated `holdout` questions are the unseen test.

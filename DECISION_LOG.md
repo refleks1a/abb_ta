@@ -741,6 +741,23 @@ These entries record choices made before implementation. The checks in the last 
 - **Results** — Checked in Chrome: a comparison and the sign-in form load without a violation, an injected script does not run, and a request to another site is blocked.
 - **Found on the way** — A refresh test failed once in many runs. The time of a click came from the database's clock and was compared with the service's; Docker's clock can fall behind the Mac's. That is the likely cause, though the clocks agreed when looked at later. One clock is used now.
 
+## 2026-12-24 — Review before the hand-in
+
+- **Context and evidence** — The brief was read again line by line against the code, not against these documents, and every part was read by someone looking for faults.
+- **Decision or observation** —
+  - **Nothing required is missing.** Three points rest on a reading of ours: tender notices are left out, each service has an image of its own, and the chart shows how questions ended, not what they were about.
+  - **Fixed in the services:**
+    - a question with an IBAN's shape and the letter "İ" ("Kart AZ21 İstanbulda …") ended in an error 500 and was not stored: ignoring case, `[A-Z]` also takes "İ";
+    - questions shared the token budget of the indexing, and could wait a minute behind a full index. They now have their own;
+    - a refresh that had lost every branch would have been accepted, as 2,800 ATM entries hid it in the total. Branches, ATMs and terminals are now also counted on their own;
+    - the database container did not restart after a crash, as the others do.
+  - **Fixed in the scraper:** one damaged PDF page, or a list in a new shape, ended the whole crawl; the sitemap, `robots.txt` and the runtime sources were tried only once; a widget whose data changed shape was not counted as empty; paragraphs inside one table cell were joined without a space.
+  - **Fixed in the page:** trying a file that is then refused cleared the chat; one failed click emptied the list of conversations; the question list stopped at 100 rows and numbered sources differently from the answer; the card pickers always gave an English table; places were counted once per language (3,894 instead of 1,302). A `.json.gz` export can now be uploaded as it is.
+  - **Left as it is:** `passages.product_id` is never filled, but its index is the one that finds a snapshot's passages.
+- **Results** — Each code fix in the services and the scraper has a test. The page had none; storage, the event reader, paging and citation numbers now do. On 14 saved pages of the bank the scraper's output is the same as before.
+- **Practice to keep or change** — A regular expression that ignores case follows Unicode, not the alphabet one has in mind. Test text checks with "İ", "ı" and "ə".
+- **Follow-up** — Run a complete refresh before relying on new data.
+
 ## Entry template
 
 ### YYYY-MM-DD — Short decision or lesson
