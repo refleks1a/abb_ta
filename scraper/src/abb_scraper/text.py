@@ -28,6 +28,7 @@ _MARKDOWN_EMPHASIS = re.compile(r"(\*\*|__)(.+?)\1")
 _SPACES = re.compile(r"[ \t\r\f\v\u00a0\u2009\u200b]+")
 _BLOCK_TAGS = {"p", "div", "section", "article", "ul", "ol", "table", "blockquote", "figure"}
 _HEADINGS = {"h1": 1, "h2": 2, "h3": 3, "h4": 4, "h5": 5, "h6": 6}
+_LINES = [*sorted(_BLOCK_TAGS), *_HEADINGS, "li", "tr"]
 _SKIP_TAGS = {"script", "style", "noscript", "svg", "img", "iframe", "button", "form", "input"}
 
 
@@ -154,6 +155,9 @@ def _inline_text(node: Tag, links: LinkCollector, keep_edges: bool = False) -> s
         links.add(str(anchor["href"]), anchor.get_text(" ", strip=True))
     for line_break in node.find_all("br"):
         line_break.replace_with("\n")
+    for block in node.find_all(_LINES):  # "<p>10 AZN</p><p>min 2 AZN</p>" is two lines
+        block.insert_before("\n")
+        block.insert_after("\n")
     text = node.get_text("")
     if keep_edges:
         return _SPACES.sub(" ", text)

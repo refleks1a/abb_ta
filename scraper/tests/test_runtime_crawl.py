@@ -249,3 +249,24 @@ async def test_runtime_data_documents_and_service_points(tmp_path: Path) -> None
         "server action not found in site scripts",
     )
     assert _cached(tmp_path), "downloaded PDFs are cached"
+
+
+async def test_runtime_lists_in_a_new_shape_do_not_end_the_crawl() -> None:
+    def changed(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if request.method == "POST":
+            filters = request.headers["next-action"] == ACTION_IDS["getBranchFilters"]
+            value: object = {"data": ["safe_box"]} if filters else {"items": BRANCHES}
+            headers = {"content-type": "text/x-component"}
+            return httpx.Response(200, text=_flight(value), headers=headers)
+        if path == "/web-api/faydali-club/categories":
+            return httpx.Response(200, json=["all", {"id": "mall", "name": "Mall"}])
+        if path.startswith("/web-api/faydali-club/partners/"):
+            return httpx.Response(200, json={"totalPages": "one", "content": ["Zara"]})
+        return handler(request)
+
+    config = CrawlConfig(languages=frozenset({"az"}), delay_seconds=0, documents=None)
+    page_url = f"{BASE}/ferdi/kesbek/faydali-kesbek"
+    export, _ = await crawl(config, urls=[page_url], transport=httpx.MockTransport(changed))
+    assert [page.url for page in export.pages] == [page_url]
+    assert {point.kind for point in export.service_points} == {ServicePointKind.ATM}

@@ -3,7 +3,10 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
+
 from abb_contracts.export import Extraction, LinkedDocument, Page, ParagraphBlock, TableBlock
+from abb_scraper import documents
 from abb_scraper.archive import ArchiveScope
 from abb_scraper.documents import (
     DocumentConfig,
@@ -14,6 +17,7 @@ from abb_scraper.documents import (
     scope_reason,
     table_block,
 )
+from abb_scraper.page import ParseFailure
 
 PDF = (Path(__file__).parent / "fixtures" / "travel-card-tariffs-en.pdf").read_bytes()
 URL = "https://cdn.abb-bank.az/Travel_Card_tariffs_EN_17_06_2026_322ffc7f46.pdf"
@@ -100,3 +104,20 @@ def test_the_same_file_under_two_link_titles_has_one_content_hash() -> None:
     assert isinstance(second, Page)
     assert first.title != second.title
     assert first.content_hash == second.content_hash
+
+
+def test_one_damaged_page_is_reported_instead_of_ending_the_crawl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(page: object) -> list[object]:
+        raise ValueError("bad stream")
+
+    monkeypatch.setattr(documents, "_page_blocks", broken)
+    result = parse_pdf(URL, PDF, LinkedFrom(["p"], ["en"], []), NOW)
+    assert result == ParseFailure("unreadable PDF page (ValueError)")
+
+
+def test_only_files_that_cannot_change_in_place_are_cached(tmp_path: Path) -> None:
+    config = DocumentConfig(cache_dir=tmp_path)
+    assert documents._cache_path(config, URL) is not None
+    assert documents._cache_path(config, "https://abbmiles.az/documents/telimat.pdf") is None

@@ -32,7 +32,7 @@ def main(argv: list[str] | None = None) -> None:
         choices=list(ArchiveScope),
         default=ArchiveScope.LATEST,
         help="investor and regulatory reports: latest edition of each type (default), "
-        "all ~550, or none",
+        "all (about 650), or none",
     )
     parser.add_argument(
         "--cache-dir",

@@ -32,6 +32,7 @@ from abb_contracts.export import (
 )
 from abb_contracts.refresh import CrawlStep
 from abb_scraper import __version__
+from abb_scraper.client import PatientClient
 from abb_scraper.documents import DocumentConfig, extract_documents
 from abb_scraper.page import ParseFailure, language_of, parse_page
 from abb_scraper.runtime import RuntimeData, fetch_runtime
@@ -48,7 +49,6 @@ BROWSER_HEADERS = {
 OUT_OF_SCOPE: tuple[tuple[str, str], ...] = (
     (r"/satinalmalar/musabiqelerin-elani/", "out of scope: procurement tender notice"),
 )
-RETRY_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ class CrawlConfig:
     delay_seconds: float = 0.5
     timeout_seconds: float = 30.0
     max_attempts: int = 3
+    retry_seconds: float = 2.0
     limit: int | None = None
     include: tuple[str, ...] = ()
     out_of_scope: tuple[tuple[str, str], ...] = OUT_OF_SCOPE
@@ -74,15 +75,18 @@ class RobotsRules:
 
     def __init__(self, text: str) -> None:
         self._patterns: list[re.Pattern[str]] = []
-        applies = False
+        applies = naming = False  # several `User-agent` lines in a row share the rules below
         for raw in text.splitlines():
             line = raw.split("#", 1)[0].strip()
             if ":" not in line:
                 continue
             key, value = (part.strip() for part in line.split(":", 1))
             if key.lower() == "user-agent":
-                applies = value == "*"
-            elif key.lower() == "disallow" and applies and value:
+                applies = (applies and naming) or value == "*"
+                naming = True
+                continue
+            naming = False
+            if key.lower() == "disallow" and applies and value:
                 anchored = value.endswith("$")
                 body = re.escape(value.rstrip("$")).replace(r"\*", ".*")
                 self._patterns.append(re.compile("^" + body + ("$" if anchored else "")))
@@ -134,13 +138,15 @@ async def crawl(
     `progress` gets lines to print; `count` gets every step as (step, done, total)."""
     started = datetime.now(UTC)
     log = progress or (lambda message: print(message, file=sys.stderr))
-    async with httpx.AsyncClient(
+    async with PatientClient(
+        attempts=config.max_attempts,
+        wait_seconds=config.retry_seconds,
         headers=BROWSER_HEADERS,
         follow_redirects=True,
         timeout=config.timeout_seconds,
         transport=transport,
     ) as client:
-        robots = RobotsRules(await _text_or_empty(client, urljoin(config.base_url, "/robots.txt")))
+        robots = RobotsRules(await _robots_text(client, urljoin(config.base_url, "/robots.txt")))
         if urls is None:
             sitemap = await client.get(urljoin(config.base_url, "/sitemap.xml"))
             sitemap.raise_for_status()
@@ -243,9 +249,11 @@ async def _worker(
 async def _process(
     client: httpx.AsyncClient, url: str, state: _State, config: CrawlConfig
 ) -> UrlReport:
-    response, error = await _fetch(client, url, config)
-    if response is None:
-        return UrlReport(url=url, outcome=UrlOutcome.FAILED, reason="network error", detail=error)
+    try:
+        response = await client.get(url)
+    except httpx.TransportError as exc:
+        detail = f"{type(exc).__name__}: {exc}"[:300]
+        return UrlReport(url=url, outcome=UrlOutcome.FAILED, reason="network error", detail=detail)
     if response.status_code != 200:
         return UrlReport(
             url=url,
@@ -280,24 +288,6 @@ async def _process(
     return UrlReport(url=url, outcome=UrlOutcome.EXTRACTED, http_status=200)
 
 
-async def _fetch(
-    client: httpx.AsyncClient, url: str, config: CrawlConfig
-) -> tuple[httpx.Response | None, str | None]:
-    error: str | None = None
-    for attempt in range(config.max_attempts):
-        if attempt:
-            await asyncio.sleep(min(2**attempt, 30))
-        try:
-            response = await client.get(url)
-        except httpx.TransportError as exc:
-            error = f"{type(exc).__name__}: {exc}"[:300]
-            continue
-        if response.status_code in RETRY_STATUSES and attempt + 1 < config.max_attempts:
-            continue
-        return response, None
-    return None, error
-
-
 def _drop_duplicates(state: _State) -> None:
     """Keep one page per (language, content); report the others as duplicates.
 
@@ -325,9 +315,10 @@ def _drop_duplicates(state: _State) -> None:
             kept[key] = url
 
 
-async def _text_or_empty(client: httpx.AsyncClient, url: str) -> str:
-    try:
-        response = await client.get(url)
-    except httpx.TransportError:
-        return ""
+async def _robots_text(client: httpx.AsyncClient, url: str) -> str:
+    """The rules, or "" when the site has none. A site that cannot say what is allowed (a
+    broken connection or a server error) is not crawled: that ends the crawl."""
+    response = await client.get(url)
+    if response.is_server_error:
+        response.raise_for_status()
     return response.text if response.status_code == 200 else ""

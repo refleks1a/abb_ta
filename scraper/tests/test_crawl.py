@@ -1,7 +1,9 @@
 import gzip
+from collections import Counter
 from pathlib import Path
 
 import httpx
+import pytest
 
 from abb_contracts.export import UrlOutcome
 from abb_scraper.crawl import BROWSER_HEADERS, CrawlConfig, RobotsRules, crawl
@@ -70,3 +72,46 @@ async def test_every_discovered_url_gets_exactly_one_outcome() -> None:
     }
     assert TENDER not in requested  # skipped without fetching
     assert SCRIPT not in requested
+
+
+def test_robots_agents_named_together_share_their_rules() -> None:
+    rules = RobotsRules(
+        "User-agent: *\nUser-agent: other\nDisallow: /a\n\nUser-agent: x\nDisallow: /b"
+    )
+    assert not rules.allows(f"{BASE}/a")
+    assert rules.allows(f"{BASE}/b")
+
+
+async def test_a_busy_site_is_asked_again() -> None:
+    asked: Counter[str] = Counter()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        asked[path] += 1
+        if asked[path] == 1:  # the first try of everything fails, one way or the other
+            if path == "/sitemap.xml":
+                raise httpx.ConnectError("reset")
+            return httpx.Response(503)
+        if path == "/robots.txt":
+            return httpx.Response(200, text=ROBOTS)
+        if path == "/sitemap.xml":
+            return httpx.Response(200, text=f"<urlset><url><loc>{CARD}</loc></url></urlset>")
+        return httpx.Response(200, content=CARD_HTML, headers={"content-type": "text/html"})
+
+    config = CrawlConfig(delay_seconds=0, retry_seconds=0, runtime=False, documents=None)
+    export, _ = await crawl(config, transport=httpx.MockTransport(handler), progress=print)
+    assert [page.url for page in export.pages] == [CARD]
+    assert set(asked.values()) == {2}
+
+
+async def test_a_site_that_cannot_say_what_is_allowed_is_not_crawled() -> None:
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(500)
+
+    config = CrawlConfig(delay_seconds=0, retry_seconds=0, runtime=False, documents=None)
+    with pytest.raises(httpx.HTTPStatusError):
+        await crawl(config, transport=httpx.MockTransport(handler), progress=print)
+    assert set(asked) == {"/robots.txt"}

@@ -119,6 +119,13 @@ def test_unknown_components_are_not_widgets_and_known_silent_ones_render_nothing
     assert widgets.render("ui-sections.awards", 2) == []  # source missing: nothing invented
 
 
+def test_a_widget_whose_data_changed_shape_is_counted_as_empty() -> None:
+    widgets = _widgets("az", awards={"items": "in a new shape"})
+    extractor = CmsExtractor(LinkCollector("https://abb-bank.az/"), widgets)
+    extractor.extract({"title": "P", "sections": [{"__component": "ui-sections.awards", "id": 1}]})
+    assert extractor.empty_components == {"ui-sections.awards": 1}
+
+
 def test_landing_page_data_is_walked_like_a_cms_entry_with_section_headings() -> None:
     ainur = {
         "title": "AI Nur",

@@ -109,6 +109,7 @@ class Widgets:
         self.language = language
         self.labels = LABELS.get(language, LABELS["en"])
         self.links = links
+        self._missing = False  # whether the last widget lacked its data
 
     def render(self, component: str, level: int) -> list[Block] | dict[str, Any] | None:
         if component in SILENT:
@@ -119,10 +120,13 @@ class Widgets:
         renderer = self._renderers().get(component)
         if renderer is None:
             return None
+        self._missing = False
         try:
             return renderer(level)
         except (KeyError, TypeError, ValueError, AttributeError):
-            return []  # source shape changed; the component then shows up as empty
+            # Without its data, the failed fetch is in the report already. With it, the data
+            # has a new shape, and None lets the census count the component as empty.
+            return [] if self._missing else None
 
     def _renderers(self) -> dict[str, Callable[[int], list[Block]]]:
         return {
@@ -140,7 +144,9 @@ class Widgets:
         }
 
     def _value(self, source: str) -> Any:
-        return self.runtime.get(source, self.language)
+        value = self.runtime.get(source, self.language)
+        self._missing = self._missing or value is None
+        return value
 
     # -- loyalty programmes ------------------------------------------------------------
 

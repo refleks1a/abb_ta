@@ -85,3 +85,16 @@ def test_tracking_parameters_do_not_make_one_file_look_like_many() -> None:
     links.add("https://cdn.abb-bank.az/Real_Estate_az.pdf?_gl=1*17xxp81*_ga*MTc0", "Study")
     links.add("https://cdn.abb-bank.az/Real_Estate_az.pdf?utm_source=x", "Study")
     assert list(links.documents) == ["https://cdn.abb-bank.az/Real_Estate_az.pdf"]
+
+
+def test_paragraphs_in_one_cell_stay_apart() -> None:
+    extractor, _ = _extract(
+        {
+            "__component": "ui-sections.single-table",
+            "id": 1,
+            "table": "<table><tr><td>Xidmət</td><td>Haqq</td></tr><tr><td>Köçürmə</td>"
+            "<td><p>10 AZN</p><p>min. <b>2</b> AZN</p></td></tr></table>",
+        }
+    )
+    table = next(b for b in extractor.blocks if isinstance(b, TableBlock))
+    assert table.rows[1] == ["Köçürmə", "10 AZN\nmin. 2 AZN"]

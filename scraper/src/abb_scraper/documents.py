@@ -9,7 +9,8 @@ Scope: PDFs linked from crawled pages. Other formats are reported and skipped (t
 spreadsheets the site links are prize-draw winner lists, which are personal data). Of the
 report pages (≈550 disclosures since 2016, and similar series on the documents page), only
 the latest edition of each report type is extracted by default (see `archive`). Downloads
-are cached by URL, because CMS file names carry a content hash and never change in place.
+are cached by URL when the file name carries the CMS's content hash, as such a file never
+changes in place.
 """
 
 import asyncio
@@ -42,6 +43,7 @@ from abb_scraper.text import clean
 
 MAX_BYTES = 60 * 1024 * 1024
 _AZERBAIJANI = set("əğışçöüƏĞİŞÇÖÜ")
+_CONTENT_HASH = re.compile(r"_[0-9a-f]{10}$")  # the suffix the CMS gives a file name
 _LINE_GAP = 1.6  # a vertical gap above this many line heights starts a new paragraph
 
 
@@ -50,7 +52,6 @@ class DocumentConfig:
     archive: ArchiveScope = ArchiveScope.LATEST
     cache_dir: Path | None = None
     delay_seconds: float = 0.5
-    max_attempts: int = 3
 
 
 @dataclass
@@ -142,11 +143,14 @@ def parse_pdf(
         pdf = pdfplumber.open(io.BytesIO(payload))
     except Exception as exc:  # pdfminer raises many types for damaged files
         return ParseFailure(f"unreadable PDF ({type(exc).__name__})")
-    with pdf:
-        blocks: list[Block] = []
-        for page in pdf.pages:
-            blocks.extend(_page_blocks(page))
-        page_count = len(pdf.pages)
+    blocks: list[Block] = []
+    try:
+        with pdf:
+            for page in pdf.pages:
+                blocks.extend(_page_blocks(page))
+            page_count = len(pdf.pages)
+    except Exception as exc:  # one damaged page must not end the crawl
+        return ParseFailure(f"unreadable PDF page ({type(exc).__name__})")
     text = " ".join(_block_text(block) for block in blocks)
     if len(text) < 40 * max(page_count, 1) and not any(isinstance(b, TableBlock) for b in blocks):
         return ParseFailure("no text layer (scanned PDF)")
@@ -289,7 +293,7 @@ def _title(url: str, linked: LinkedFrom, language: str) -> str:
         ):
             return title
     stem = Path(urlparse(url).path).stem
-    stem = re.sub(r"_[0-9a-f]{10}$", "", stem)  # CMS content-hash suffix
+    stem = _CONTENT_HASH.sub("", stem)
     return clean(stem.replace("%20", " ").replace("_", " ")) or url
 
 
@@ -301,37 +305,32 @@ async def _download(
         return await asyncio.to_thread(cache.read_bytes), UrlReport(
             url=url, outcome=UrlOutcome.EXTRACTED, http_status=200, reason="cached download"
         )
-    error = "no attempt made"
-    for attempt in range(config.max_attempts):
-        if attempt:
-            await asyncio.sleep(min(2**attempt, 30))
-        try:
-            response = await client.get(url)
-        except httpx.TransportError as exc:
-            error = f"{type(exc).__name__}: {exc}"[:300]
-            continue
-        finally:
-            await asyncio.sleep(config.delay_seconds)
-        if response.status_code in {429, 500, 502, 503, 504} and attempt + 1 < config.max_attempts:
-            continue
-        if response.status_code != 200:
-            return None, UrlReport(
-                url=url,
-                outcome=UrlOutcome.FAILED,
-                http_status=response.status_code,
-                reason=f"HTTP {response.status_code}",
-            )
-        payload = response.content
-        if len(payload) > MAX_BYTES:
-            return None, UrlReport(url=url, outcome=UrlOutcome.SKIPPED, reason="file too large")
-        if not payload.startswith(b"%PDF"):
-            return None, UrlReport(
-                url=url, outcome=UrlOutcome.SKIPPED, http_status=200, reason="not a PDF file"
-            )
-        if cache is not None:
-            await asyncio.to_thread(_write, cache, payload)
-        return payload, UrlReport(url=url, outcome=UrlOutcome.EXTRACTED, http_status=200)
-    return None, UrlReport(url=url, outcome=UrlOutcome.FAILED, reason="network error", detail=error)
+    try:
+        response = await client.get(url)
+    except httpx.TransportError as exc:
+        detail = f"{type(exc).__name__}: {exc}"[:300]
+        return None, UrlReport(
+            url=url, outcome=UrlOutcome.FAILED, reason="network error", detail=detail
+        )
+    finally:
+        await asyncio.sleep(config.delay_seconds)
+    if response.status_code != 200:
+        return None, UrlReport(
+            url=url,
+            outcome=UrlOutcome.FAILED,
+            http_status=response.status_code,
+            reason=f"HTTP {response.status_code}",
+        )
+    payload = response.content
+    if len(payload) > MAX_BYTES:
+        return None, UrlReport(url=url, outcome=UrlOutcome.SKIPPED, reason="file too large")
+    if not payload.startswith(b"%PDF"):
+        return None, UrlReport(
+            url=url, outcome=UrlOutcome.SKIPPED, http_status=200, reason="not a PDF file"
+        )
+    if cache is not None:
+        await asyncio.to_thread(_write, cache, payload)
+    return payload, UrlReport(url=url, outcome=UrlOutcome.EXTRACTED, http_status=200)
 
 
 def _write(path: Path, payload: bytes) -> None:
@@ -340,6 +339,7 @@ def _write(path: Path, payload: bytes) -> None:
 
 
 def _cache_path(config: DocumentConfig, url: str) -> Path | None:
-    if config.cache_dir is None:
+    """Where a download is kept, or None for a file that may change under the same name."""
+    if config.cache_dir is None or not _CONTENT_HASH.search(Path(urlparse(url).path).stem):
         return None
     return config.cache_dir / (hashlib.sha256(url.encode()).hexdigest()[:32] + ".pdf")

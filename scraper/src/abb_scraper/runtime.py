@@ -196,6 +196,8 @@ async def _branch_features(
         return {}
     members: dict[str, list[str]] = {}
     for item in items:
+        if not isinstance(item, dict):
+            continue
         key, title = item.get("key"), item.get("title")
         if not isinstance(key, str) or not isinstance(title, str):
             continue
@@ -204,7 +206,7 @@ async def _branch_features(
             _action_label(base_url, language, f"getBranches({key})"),
             partial(_call_action, client, base_url, actions["getBranches"], language, [key]),
         )
-        for branch in branches or []:
+        for branch in branches if isinstance(branches, list) else []:
             document_id = branch.get("documentId") if isinstance(branch, dict) else None
             if isinstance(document_id, str):
                 members.setdefault(document_id, []).append(title.strip())
@@ -224,6 +226,8 @@ async def _club_partners(
         return None
     partners: dict[str, dict[str, Any]] = {}
     for category in categories:
+        if not isinstance(category, dict):
+            continue
         category_id, category_name = category.get("id"), category.get("name")
         if not isinstance(category_id, str):
             continue
@@ -237,9 +241,10 @@ async def _club_partners(
             )
             if not isinstance(result, dict):
                 break
-            pages = int(result.get("totalPages") or 0)
-            for partner in result.get("content") or []:
-                partner_id = partner.get("id")
+            total, content = result.get("totalPages"), result.get("content")
+            pages = total if isinstance(total, int) else 0
+            for partner in content if isinstance(content, list) else []:
+                partner_id = partner.get("id") if isinstance(partner, dict) else None
                 if not isinstance(partner_id, str):
                     continue
                 entry = partners.setdefault(partner_id, {**partner, "categories": []})

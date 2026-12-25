@@ -32,7 +32,7 @@ def language_of(url: str) -> str:
 
 
 def content_hash(blocks: list[Block]) -> str:
-    """Stable hash of the extracted content, so unchanged pages can reuse embeddings."""
+    """Stable hash of the extracted content; pages of one language that share it are copies."""
     payload = json.dumps(
         [block.model_dump(mode="json", exclude={"source"}) for block in blocks],
         ensure_ascii=False,
